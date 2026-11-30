@@ -1,0 +1,124 @@
+package cl.duoc.usuariosacceso.servicio;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import cl.duoc.usuariosacceso.dto.PerfilUpdateRequest;
+import cl.duoc.usuariosacceso.dto.UsuarioCreateRequest;
+import cl.duoc.usuariosacceso.dto.UsuarioResponse;
+import cl.duoc.usuariosacceso.dto.UsuarioUpdateRequest;
+import cl.duoc.usuariosacceso.error.OperacionNoPermitidaException;
+import cl.duoc.usuariosacceso.error.RecursoDuplicadoException;
+import cl.duoc.usuariosacceso.error.RecursoNoEncontradoException;
+import cl.duoc.usuariosacceso.modelo.Rol;
+import cl.duoc.usuariosacceso.modelo.Usuario;
+import cl.duoc.usuariosacceso.repositorio.RolRepository;
+import cl.duoc.usuariosacceso.repositorio.UsuarioRepository;
+
+@Service
+public class UsuarioService {
+
+    private static final Set<String> ROLES_VALIDOS = Set.of("OPERARIO", "SUPERVISOR", "JEFATURA");
+
+    private final UsuarioRepository usuarios;
+    private final RolRepository roles;
+    private final PasswordEncoder passwordEncoder;
+
+    public UsuarioService(UsuarioRepository usuarios, RolRepository roles, PasswordEncoder passwordEncoder) {
+        this.usuarios = usuarios;
+        this.roles = roles;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    @Transactional(readOnly = true)
+    public List<UsuarioResponse> listar() {
+        return usuarios.findAll().stream().map(UsuarioResponse::desde).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public UsuarioResponse buscar(Long id) {
+        return UsuarioResponse.desde(buscarEntidad(id));
+    }
+
+    @Transactional
+    public UsuarioResponse crear(UsuarioCreateRequest solicitud) {
+        String correo = normalizarCorreo(solicitud.correo());
+        validarCorreoDisponible(correo, null);
+        Rol rol = buscarRol(solicitud.rol());
+        Usuario usuario = new Usuario(solicitud.nombre().trim(), correo,
+                passwordEncoder.encode(solicitud.contrasena()), rol, solicitud.granjaIds(),
+                solicitud.puntoIds() == null ? Set.of() : solicitud.puntoIds());
+        return UsuarioResponse.desde(usuarios.save(usuario));
+    }
+
+    @Transactional
+    public UsuarioResponse actualizar(Long id, UsuarioUpdateRequest solicitud) {
+        Usuario usuario = buscarEntidad(id);
+        String correo = normalizarCorreo(solicitud.correo());
+        validarCorreoDisponible(correo, id);
+        Rol rol = buscarRol(solicitud.rol());
+        protegerUltimaJefatura(usuario,
+                solicitud.activo() && "JEFATURA".equals(rol.getCodigo()));
+        usuario.actualizar(solicitud.nombre().trim(), correo, rol, solicitud.activo(), solicitud.granjaIds(),
+                solicitud.puntoIds() == null ? usuario.getPuntoIds() : solicitud.puntoIds());
+        if (solicitud.contrasena() != null && !solicitud.contrasena().isBlank()) {
+            usuario.cambiarPassword(passwordEncoder.encode(solicitud.contrasena()));
+        }
+        return UsuarioResponse.desde(usuario);
+    }
+
+    @Transactional
+    public void desactivar(Long id) {
+        Usuario usuario = buscarEntidad(id);
+        protegerUltimaJefatura(usuario, false);
+        usuario.desactivar();
+    }
+
+    @Transactional
+    public UsuarioResponse actualizarPerfil(Long id, PerfilUpdateRequest solicitud) {
+        Usuario usuario = usuarios.findById(id)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Usuario no encontrado"));
+        String correo = normalizarCorreo(solicitud.correo());
+        validarCorreoDisponible(correo, usuario.getId());
+        usuario.actualizarPerfil(solicitud.nombre().trim(), correo);
+        return UsuarioResponse.desde(usuario);
+    }
+
+    private Usuario buscarEntidad(Long id) {
+        return usuarios.findById(id)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Usuario no encontrado"));
+    }
+
+    private Rol buscarRol(String codigo) {
+        String rol = codigo.trim().toUpperCase(Locale.ROOT);
+        if (!ROLES_VALIDOS.contains(rol)) {
+            throw new RecursoNoEncontradoException("El rol indicado no existe");
+        }
+        return roles.findByCodigo(rol)
+                .orElseThrow(() -> new RecursoNoEncontradoException("El rol indicado no existe"));
+    }
+
+    private void validarCorreoDisponible(String correo, Long idActual) {
+        usuarios.findByCorreoIgnoreCase(correo).ifPresent(existente -> {
+            if (!existente.getId().equals(idActual)) {
+                throw new RecursoDuplicadoException("Ya existe un usuario con ese correo");
+            }
+        });
+    }
+
+    private void protegerUltimaJefatura(Usuario usuario, boolean seguiraJefaturaActivo) {
+        if ("JEFATURA".equals(usuario.getRol().getCodigo()) && usuario.isActivo() && !seguiraJefaturaActivo
+                && usuarios.countByRolCodigoAndActivoTrue("JEFATURA") <= 1) {
+            throw new OperacionNoPermitidaException("No se puede desactivar la última cuenta de jefatura activa");
+        }
+    }
+
+    private String normalizarCorreo(String correo) {
+        return correo.trim().toLowerCase(Locale.ROOT);
+    }
+}

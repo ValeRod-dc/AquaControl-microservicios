@@ -5,8 +5,9 @@ Microservicio Spring Boot encargado de alertas y desviaciones de AquaControl.
 ## Ejecutar
 
 1. Crear la base: `database/alertas.sql`
-2. Configurar las variables de entorno.
-3. Ejecutar `.\run-local.ps1`.
+2. Iniciar Eureka, `granjas-puntos` y `mediciones`.
+3. Configurar las variables de entorno.
+4. Ejecutar `.\run-local.ps1`.
 
 ## Variables
 
@@ -16,7 +17,7 @@ Microservicio Spring Boot encargado de alertas y desviaciones de AquaControl.
 - `DB_PASSWORD=...`
 - `JWT_SECRET=<clave Base64 compartida por los microservicios>`
 - `ALERTAS_API_KEY=<clave privada entre mediciones y alertas>`
-- `MEDICIONES_BASE_URL=http://localhost:8083`
+- `EUREKA_URL=http://localhost:8761/eureka/`
 
 ## Contratos
 
@@ -46,4 +47,4 @@ Body:
 }
 ```
 
-Eureka es opcional y se podrá agregar más adelante sin cambiar estos contratos.
+El registro en Eureka permite localizar `mediciones` y `granjas-puntos` por nombre de servicio. `mediciones` envía el evento automáticamente al registrar una medición fuera del rango normal.

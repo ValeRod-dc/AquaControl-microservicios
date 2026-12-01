@@ -11,6 +11,7 @@ import cl.duoc.alertas.dto.AlertaResponse;
 import cl.duoc.alertas.dto.CerrarAlertaRequest;
 import cl.duoc.alertas.dto.CrearAlertaRequest;
 import cl.duoc.alertas.dto.MedicionResumen;
+import cl.duoc.alertas.dto.PuntoMedicionResumen;
 import cl.duoc.alertas.error.ConflictoOperacionException;
 import cl.duoc.alertas.error.RecursoNoEncontradoException;
 import cl.duoc.alertas.modelo.AccionCorrectiva;
@@ -20,30 +21,35 @@ import cl.duoc.alertas.modelo.EstadoMedicion;
 import cl.duoc.alertas.repositorio.AccionCorrectivaRepository;
 import cl.duoc.alertas.repositorio.AlertaRepository;
 import cl.duoc.alertas.seguridad.JwtIdentity;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 
 @Service
 public class AlertaService {
     private final AlertaRepository alertas;
     private final AccionCorrectivaRepository acciones;
-    private final RestClient medicionesRestClient;
+    private final MedicionesClient mediciones;
+    private final CatalogoPuntosClient catalogo;
 
     public AlertaService(
             AlertaRepository alertas,
             AccionCorrectivaRepository acciones,
-            RestClient medicionesRestClient) {
+            MedicionesClient mediciones,
+            CatalogoPuntosClient catalogo) {
         this.alertas = alertas;
         this.acciones = acciones;
-        this.medicionesRestClient = medicionesRestClient;
+        this.mediciones = mediciones;
+        this.catalogo = catalogo;
     }
 
     @Transactional
     public AlertaResponse crearDesdeMedicion(CrearAlertaRequest solicitud) {
+        if (solicitud.severidad() == EstadoMedicion.NORMAL) {
+            throw new ConflictoOperacionException("No se puede generar una alerta para una medición normal");
+        }
+        var existente = alertas.findByMedicionId(solicitud.medicionId());
+        if (existente.isPresent()) return respuesta(existente.get());
         Alerta alerta = new Alerta(
                 solicitud.medicionId(), solicitud.puntoId(), solicitud.registradaPorUserId(),
                 solicitud.severidad(), solicitud.tipo(), solicitud.fechaHora());
@@ -58,8 +64,7 @@ public class AlertaService {
             EstadoAlerta estado,
             LocalDateTime fechaDesde,
             LocalDateTime fechaHasta) {
-        Set<Long> permitidos = new HashSet<>(JwtIdentity.puntoIds(jwt));
-        if (puntoId != null) permitidos.retainAll(Set.of(puntoId));
+        Set<Long> permitidos = puntosPermitidos(jwt, granjaId, puntoId);
         if (permitidos.isEmpty()) return List.of();
         return alertas.findAllByPuntoIdIn(permitidos).stream()
                 .filter(alerta -> estado == null || alerta.getEstado() == estado)
@@ -92,8 +97,8 @@ public class AlertaService {
             throw new ConflictoOperacionException("Registra una acción correctiva antes de cerrar la alerta");
         }
 
-        MedicionResumen verificacion = consultarMedicion(solicitud.medicionVerificacionId(), jwt);
-        MedicionResumen origen = consultarMedicion(alerta.getMedicionId(), jwt);
+        MedicionResumen verificacion = mediciones.obtener(solicitud.medicionVerificacionId(), jwt);
+        MedicionResumen origen = mediciones.obtener(alerta.getMedicionId(), jwt);
         if (!verificacion.puntoId().equals(alerta.getPuntoId())
                 || verificacion.estado() != EstadoMedicion.NORMAL
                 || !verificacion.fechaHora().isAfter(origen.fechaHora())) {
@@ -105,22 +110,47 @@ public class AlertaService {
         return respuesta(alerta);
     }
 
-    private MedicionResumen consultarMedicion(Long id, Jwt jwt) {
-        try {
-            return medicionesRestClient.get()
-                    .uri("/api/v1/mediciones/{id}", id)
-                    .header("Authorization", "Bearer " + jwt.getTokenValue())
-                    .retrieve()
-                    .body(MedicionResumen.class);
-        } catch (RestClientResponseException ex) {
-            throw new RecursoNoEncontradoException("Medición no encontrada");
+    private Set<Long> puntosPermitidos(Jwt jwt, Long granjaId, Long puntoId) {
+        if (JwtIdentity.esOperario(jwt) && granjaId != null
+                && !JwtIdentity.granjaIds(jwt).contains(granjaId)) {
+            return Set.of();
         }
+        List<PuntoMedicionResumen> puntosCatalogo = null;
+        if (JwtIdentity.esJefatura(jwt) || JwtIdentity.esOperario(jwt) || granjaId != null) {
+            puntosCatalogo = catalogo.listar(jwt);
+        }
+        Set<Long> permitidos;
+        if (JwtIdentity.esJefatura(jwt)) {
+            permitidos = puntosCatalogo.stream()
+                    .map(PuntoMedicionResumen::id)
+                    .collect(java.util.stream.Collectors.toCollection(HashSet::new));
+        } else if (JwtIdentity.esSupervisor(jwt)) {
+            permitidos = new HashSet<>(JwtIdentity.puntoIds(jwt));
+        } else if (JwtIdentity.esOperario(jwt)) {
+            Set<Long> granjas = JwtIdentity.granjaIds(jwt);
+            permitidos = puntosCatalogo.stream()
+                    .filter(punto -> granjas.contains(punto.granjaId()))
+                    .map(PuntoMedicionResumen::id)
+                    .collect(java.util.stream.Collectors.toCollection(HashSet::new));
+        } else {
+            return Set.of();
+        }
+
+        if (granjaId != null) {
+            Set<Long> puntosGranja = puntosCatalogo.stream()
+                    .filter(punto -> granjaId.equals(punto.granjaId()))
+                    .map(PuntoMedicionResumen::id)
+                    .collect(java.util.stream.Collectors.toSet());
+            permitidos.retainAll(puntosGranja);
+        }
+        if (puntoId != null) permitidos.retainAll(Set.of(puntoId));
+        return permitidos;
     }
 
     private Alerta buscarVisible(Long id, Jwt jwt) {
         Alerta alerta = alertas.findById(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("Alerta no encontrada"));
-        if (!JwtIdentity.puntoIds(jwt).contains(alerta.getPuntoId())) {
+        if (!puntosPermitidos(jwt, null, alerta.getPuntoId()).contains(alerta.getPuntoId())) {
             throw new RecursoNoEncontradoException("Alerta no encontrada");
         }
         return alerta;

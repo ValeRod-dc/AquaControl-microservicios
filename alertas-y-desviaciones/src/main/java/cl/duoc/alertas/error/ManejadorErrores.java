@@ -18,4 +18,9 @@ public class ManejadorErrores {
     public ResponseEntity<Map<String, String>> conflicto(ConflictoOperacionException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("mensaje", ex.getMessage()));
     }
+
+    @ExceptionHandler(ServicioDependenciaException.class)
+    public ResponseEntity<Map<String, String>> servicioDependencia(ServicioDependenciaException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("mensaje", ex.getMessage()));
+    }
 }

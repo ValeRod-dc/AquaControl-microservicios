@@ -34,7 +34,7 @@ public class AlertaController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyAuthority('ROLE_OPERARIO', 'ROLE_SUPERVISOR')")
+    @PreAuthorize("hasAnyAuthority('ROLE_OPERARIO', 'ROLE_SUPERVISOR', 'ROLE_JEFATURA')")
     public List<AlertaResponse> listar(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) @Positive Long granjaId,

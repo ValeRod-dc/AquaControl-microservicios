@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: gateway
+  cloud:
+    gateway:
+      discovery:
+        locator:
+          enabled: false
+      routes:
+        - id: usuarios-acceso
+          uri: lb://usuarios-acceso
+          predicates:
+            - Path=/api/v1/auth/**,/api/v1/usuarios/**
+        - id: mediciones
+          uri: lb://mediciones
+          predicates:
+            - Path=/api/v1/mediciones/**,/api/v1/catalogo/**
+        - id: granjas-puntos
+          uri: lb://granjas-puntos
+          predicates:
+            - Path=/api/v1/granjas/**,/api/v1/puntos/**
+        - id: alertas-y-desviaciones
+          uri: lb://alertas-y-desviaciones
+          predicates:
+            - Path=/api/v1/alertas/**
+
+server:
+  port: ${SERVER_PORT:8080}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+    register-with-eureka: true
+    fetch-registry: true
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

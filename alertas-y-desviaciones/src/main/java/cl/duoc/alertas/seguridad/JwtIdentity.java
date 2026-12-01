@@ -9,6 +9,18 @@ import org.springframework.security.oauth2.jwt.Jwt;
 public final class JwtIdentity {
     private JwtIdentity() {}
 
+    public static boolean esOperario(Jwt jwt) {
+        return tieneRol(jwt, "ROLE_OPERARIO");
+    }
+
+    public static boolean esSupervisor(Jwt jwt) {
+        return tieneRol(jwt, "ROLE_SUPERVISOR");
+    }
+
+    public static boolean esJefatura(Jwt jwt) {
+        return tieneRol(jwt, "ROLE_JEFATURA");
+    }
+
     public static long userId(Jwt jwt) {
         Object claim = jwt.getClaims().get("userId");
         if (claim instanceof Number id && id.longValue() > 0) {
@@ -23,6 +35,12 @@ public final class JwtIdentity {
 
     public static Set<Long> granjaIds(Jwt jwt) {
         return ids(jwt, "granjaIds");
+    }
+
+    private static boolean tieneRol(Jwt jwt, String rolBuscado) {
+        Object rolesClaim = jwt.getClaims().get("roles");
+        if (!(rolesClaim instanceof Collection<?> roles)) return false;
+        return roles.stream().anyMatch(rolBuscado::equals);
     }
 
     private static Set<Long> ids(Jwt jwt, String nombreClaim) {

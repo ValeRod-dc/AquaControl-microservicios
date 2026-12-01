@@ -1,5 +1,7 @@
 package cl.duoc.alertas;
 
+import cl.duoc.alertas.dto.PuntoMedicionResumen;
+import cl.duoc.alertas.servicio.CatalogoPuntosClient;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -7,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -23,6 +26,8 @@ import javax.crypto.SecretKey;
 import java.time.Instant;
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -36,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.flyway.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
+        "eureka.client.enabled=false",
         "security.jwt.secret=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
 })
 class AlertasApiTest {
@@ -53,6 +59,9 @@ class AlertasApiTest {
     @Autowired
     private JwtEncoder jwtEncoder;
 
+    @MockitoBean
+    private CatalogoPuntosClient catalogo;
+
     private String tokenOperario;
 
     @BeforeEach
@@ -62,11 +71,15 @@ class AlertasApiTest {
                 .expiresAt(Instant.now().plusSeconds(3600))
                 .claim("userId", 12L)
                 .claim("roles", List.of("ROLE_OPERARIO"))
+                .claim("granjaIds", List.of(10L))
                 .claim("puntoIds", List.of(1L, 2L))
                 .build();
         tokenOperario = jwtEncoder.encode(JwtEncoderParameters.from(
                         JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();
+        when(catalogo.listar(any())).thenReturn(List.of(
+                new PuntoMedicionResumen(2L, 10L),
+                new PuntoMedicionResumen(3L, 20L)));
     }
 
     @Test
@@ -95,6 +108,28 @@ class AlertasApiTest {
     }
 
     @Test
+    void repetirEventoDeLaMismaMedicionNoDuplicaLaAlerta() throws Exception {
+        String solicitud = """
+                {
+                  "medicionId": 85,
+                  "puntoId": 2,
+                  "registradaPorUserId": 12,
+                  "severidad": "CRITICO",
+                  "tipo": "CLORO_INSUFICIENTE",
+                  "fechaHora": "2026-12-01T10:30:00"
+                }
+                """;
+        for (int intento = 0; intento < 2; intento++) {
+            mockMvc.perform(post("/api/internal/v1/alertas/desviaciones")
+                            .header("X-Internal-Api-Key", "alertas-interna-local")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(solicitud))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.medicionId").value(85));
+        }
+    }
+
+    @Test
     void rechazaClaveInternaIncorrecta() throws Exception {
         mockMvc.perform(post("/api/internal/v1/alertas/desviaciones")
                         .header("X-Internal-Api-Key", "incorrecta")
@@ -110,5 +145,35 @@ class AlertasApiTest {
                                 }
                                 """))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void filtraAlertasPorGranjaAsignadaAlOperario() throws Exception {
+        mockMvc.perform(post("/api/internal/v1/alertas/desviaciones")
+                        .header("X-Internal-Api-Key", "alertas-interna-local")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "medicionId": 84,
+                                  "puntoId": 2,
+                                  "registradaPorUserId": 12,
+                                  "severidad": "ADVERTENCIA",
+                                  "tipo": "CLORO_INSUFICIENTE",
+                                  "fechaHora": "2026-12-01T10:30:00"
+                                }
+                                """))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/alertas")
+                        .header("Authorization", "Bearer " + tokenOperario)
+                        .param("granjaId", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].puntoId").value(2));
+
+        mockMvc.perform(get("/api/v1/alertas")
+                        .header("Authorization", "Bearer " + tokenOperario)
+                        .param("granjaId", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isEmpty());
     }
 }

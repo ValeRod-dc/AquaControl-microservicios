@@ -18,7 +18,7 @@ public class Alerta {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    @Column(name = "medicion_id", nullable = false)
+    @Column(name = "medicion_id", nullable = false, unique = true)
     private Long medicionId;
     @Column(name = "punto_id", nullable = false)
     private Long puntoId;

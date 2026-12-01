@@ -1,0 +1,114 @@
+package cl.duoc.alertas;
+
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+import javax.crypto.SecretKey;
+import java.time.Instant;
+import java.util.List;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(AlertasApiTest.JwtTestConfig.class)
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:alertas-tests;DB_CLOSE_DELAY=-1",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.flyway.enabled=false",
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "security.jwt.secret=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
+})
+class AlertasApiTest {
+    @TestConfiguration
+    static class JwtTestConfig {
+        @Bean
+        JwtEncoder testJwtEncoder(SecretKey secretKey) {
+            return new NimbusJwtEncoder(new ImmutableSecret<>(secretKey));
+        }
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JwtEncoder jwtEncoder;
+
+    private String tokenOperario;
+
+    @BeforeEach
+    void crearToken() {
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .claim("userId", 12L)
+                .claim("roles", List.of("ROLE_OPERARIO"))
+                .claim("puntoIds", List.of(1L, 2L))
+                .build();
+        tokenOperario = jwtEncoder.encode(JwtEncoderParameters.from(
+                        JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .getTokenValue();
+    }
+
+    @Test
+    void endpointsExigenJwt() throws Exception {
+        mockMvc.perform(get("/api/v1/alertas")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void creaAlertaPorCanalInterno() throws Exception {
+        mockMvc.perform(post("/api/internal/v1/alertas/desviaciones")
+                        .header("X-Internal-Api-Key", "alertas-interna-local")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "medicionId": 42,
+                                  "puntoId": 2,
+                                  "registradaPorUserId": 12,
+                                  "severidad": "CRITICO",
+                                  "tipo": "CLORO_INSUFICIENTE",
+                                  "fechaHora": "2026-12-01T10:30:00"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.medicionId").value(42))
+                .andExpect(jsonPath("$.estado").value("ABIERTA"));
+    }
+
+    @Test
+    void rechazaClaveInternaIncorrecta() throws Exception {
+        mockMvc.perform(post("/api/internal/v1/alertas/desviaciones")
+                        .header("X-Internal-Api-Key", "incorrecta")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "medicionId": 42,
+                                  "puntoId": 2,
+                                  "registradaPorUserId": 12,
+                                  "severidad": "CRITICO",
+                                  "tipo": "CLORO_INSUFICIENTE",
+                                  "fechaHora": "2026-12-01T10:30:00"
+                                }
+                                """))
+                .andExpect(status().isUnauthorized());
+    }
+}

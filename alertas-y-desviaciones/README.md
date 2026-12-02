@@ -1,43 +1,66 @@
-# alertas-y-desviaciones
+# Microservicio de Alertas y Desviaciones
 
-Microservicio Spring Boot encargado de alertas y desviaciones de AquaControl.
+Servicio Spring Boot 3.4 / Java 21 responsable de almacenar alertas y acciones correctivas. Mediciones es el origen de las mediciones y envía una solicitud REST a este servicio cuando registra una desviación; Alertas y Desviaciones es el dueño de los registros de alertas.
 
-## Ejecutar
+## Requisitos y ejecución local
 
-1. Crear la base: `database/alertas.sql`
-2. Iniciar Eureka, `granjas-puntos` y `mediciones`.
-3. Configurar las variables de entorno.
-4. Ejecutar `.\run-local.ps1`.
+- Java 21, PowerShell y Maven Wrapper incluido.
+- MariaDB/MySQL iniciado. La base `alertas_db` debe existir antes de arrancar; puedes crearla ejecutando `database/alertas.sql`.
+- Iniciar `eureka-server`, `granjas-puntos` y `mediciones` para probar el flujo integrado. El servicio se registra en Eureka y usa los otros servicios para validar información asociada a alertas y cierres.
+- Desde esta carpeta, ejecutar:
 
-## Variables
+```powershell
+.\run-local.ps1
+```
 
-- `SERVER_PORT=8084`
-- `DB_URL=jdbc:mariadb://localhost:3306/alertas_db`
-- `DB_USERNAME=root`
-- `DB_PASSWORD=...`
-- `JWT_SECRET=<clave Base64 compartida por los microservicios>`
-- `ALERTAS_API_KEY=<clave privada entre mediciones y alertas>`
-- `EUREKA_URL=http://localhost:8761/eureka/`
+El servicio escucha en `http://localhost:8084`. Flyway crea y actualiza las tablas desde `src/main/resources/db/migration`; el archivo `database/alertas.sql` crea únicamente la base de datos. No ejecutes las migraciones manualmente ni borres `flyway_schema_history`.
 
-`ALERTAS_API_KEY` debe tener el mismo valor en `mediciones` y en este servicio. Ambos scripts locales usan `alertas-interna-local` como valor de desarrollo si no se configura otra clave.
+El script local reutiliza `JWT_SECRET` del perfil de Windows o del proceso y lo genera si no existe. Todos los servicios que validan JWT deben usar el mismo secreto. Si se configura `ALERTAS_API_KEY`, debe tener el mismo valor en Mediciones y en este servicio. Para desarrollo local ambos scripts usan `alertas-interna-local` si no se define otra clave. No uses esos valores de desarrollo en un despliegue real.
 
-## Contratos
+Variables principales:
 
-- `GET /api/v1/alertas`
-- `POST /api/v1/alertas/{id}/acciones`
-- `POST /api/v1/alertas/{id}/cerrar`
-- Swagger: `http://localhost:8084/swagger-ui.html`
-- API para la aplicación: pasa por el Gateway en `http://localhost:8080/api/v1/alertas`.
+| Variable | Valor local predeterminado | Uso |
+|---|---|---|
+| `SERVER_PORT` | `8084` | Puerto HTTP |
+| `DB_URL` | `jdbc:mariadb://localhost:3306/alertas_db` | URL de MariaDB |
+| `DB_USERNAME` | `root` | Usuario de la base |
+| `DB_PASSWORD` | Vacío | Contraseña de la base |
+| `JWT_SECRET` | Compartido con los servicios | Validación de JWT |
+| `ALERTAS_API_KEY` | `alertas-interna-local` | Autenticación de la integración desde Mediciones |
+| `EUREKA_URL` | `http://localhost:8761/eureka/` | Registro de servicios |
 
-## Integración interna
+## Pruebas
 
-`mediciones` debe llamar al siguiente endpoint al crear una medición con estado `ADVERTENCIA` o `CRITICO`:
+```powershell
+.\mvnw.cmd test
+```
 
-`POST /api/internal/v1/alertas/desviaciones`
+## API pública y permisos
 
-Header: `X-Internal-Api-Key: <ALERTAS_API_KEY>`
+Las rutas públicas requieren un JWT vigente emitido por Usuarios y Acceso. En Swagger, pulsa **Authorize** y pega el `accessToken`. Los permisos se aplican en el backend:
 
-Body:
+| Método | Ruta | Acceso | Función |
+|---|---|---|---|
+| `GET` | `/api/v1/alertas` | Operario, Supervisor, Jefatura | Consulta alertas; acepta filtros `granjaId`, `puntoId`, `estado`, `fechaDesde` y `fechaHasta` |
+| `POST` | `/api/v1/alertas/{id}/acciones` | Operario, Supervisor | Registra una acción correctiva |
+| `POST` | `/api/v1/alertas/{id}/cerrar` | Supervisor | Solicita el cierre de una alerta |
+
+El cierre se valida con la información de Mediciones: requiere una acción correctiva y una medición posterior NORMAL del mismo punto. La ruta de cierre no permite que el cliente fuerce un cierre sin esa verificación.
+
+La aplicación debe acceder mediante el Gateway: `http://localhost:8080/api/v1/alertas`. Para desarrollo directo, la documentación está disponible en:
+
+- Swagger UI: `http://localhost:8084/swagger-ui.html`
+- OpenAPI JSON: `http://localhost:8084/v3/api-docs`
+
+## Integración REST interna con Mediciones
+
+La integración es una llamada HTTP REST síncrona, no un evento ni un mensaje publicado en un broker. Mediciones realiza esta solicitud al guardar una medición con estado `ADVERTENCIA` o `CRITICO`:
+
+```http
+POST /api/internal/v1/alertas/desviaciones
+X-Internal-Api-Key: <ALERTAS_API_KEY>
+Content-Type: application/json
+```
 
 ```json
 {
@@ -50,4 +73,4 @@ Body:
 }
 ```
 
-El registro en Eureka permite localizar `mediciones` y `granjas-puntos` por nombre de servicio. `mediciones` envía el evento automáticamente al registrar una medición fuera del rango normal.
+La solicitud crea una alerta y responde `201 Created`. El endpoint pertenece a la API interna y no está publicado como ruta pública del Gateway. Protege la clave y no la incluyas en la aplicación móvil, documentación pública ni repositorio.

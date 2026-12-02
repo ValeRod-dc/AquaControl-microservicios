@@ -19,12 +19,15 @@ Microservicio Spring Boot encargado de alertas y desviaciones de AquaControl.
 - `ALERTAS_API_KEY=<clave privada entre mediciones y alertas>`
 - `EUREKA_URL=http://localhost:8761/eureka/`
 
+`ALERTAS_API_KEY` debe tener el mismo valor en `mediciones` y en este servicio. Ambos scripts locales usan `alertas-interna-local` como valor de desarrollo si no se configura otra clave.
+
 ## Contratos
 
 - `GET /api/v1/alertas`
 - `POST /api/v1/alertas/{id}/acciones`
 - `POST /api/v1/alertas/{id}/cerrar`
 - Swagger: `http://localhost:8084/swagger-ui.html`
+- API para la aplicación: pasa por el Gateway en `http://localhost:8080/api/v1/alertas`.
 
 ## Integración interna
 

@@ -3,6 +3,7 @@ package cl.duoc.alertas.controlador;
 import cl.duoc.alertas.dto.AlertaResponse;
 import cl.duoc.alertas.dto.CrearAlertaRequest;
 import cl.duoc.alertas.servicio.AlertaService;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -30,6 +31,8 @@ public class AlertaInternaController {
     @PostMapping("/desviaciones")
     @ResponseStatus(HttpStatus.CREATED)
     public AlertaResponse crearDesdeMedicion(
+            @Parameter(description = "Clave interna configurada mediante ALERTAS_API_KEY; no la compartas",
+                    example = "clave-interna-configurada")
             @RequestHeader("X-Internal-Api-Key") String clave,
             @Valid @RequestBody CrearAlertaRequest solicitud) {
         if (!apiKey.equals(clave)) {

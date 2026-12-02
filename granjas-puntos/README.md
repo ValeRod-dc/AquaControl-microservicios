@@ -1,6 +1,6 @@
 # Microservicio de Granjas y Puntos de Medición
 
-API REST de AquaControl con Spring Boot 3.4, Java 21, Spring Security, JWT, JPA, MySQL/MariaDB, Flyway y Swagger. Es el servicio dueño del catálogo de granjas y puntos: expone operaciones CRUD completas y se registra en Eureka. El catálogo académico contiene 3 granjas y 12 puntos; sus IDs iniciales coinciden con la app Android y con los valores que usa el microservicio de Mediciones.
+API REST de AquaControl con Spring Boot 3.4, Java 21, Spring Security, JWT, JPA, MySQL/MariaDB, Flyway y Swagger. Es el servicio dueño del catálogo de granjas y puntos: expone operaciones CRUD completas y se registra en Eureka. Mediciones y Usuarios y Acceso consultan este servicio para validar los IDs y permisos; no dependen de IDs fijos.
 
 ## Requisitos y ejecución
 
@@ -13,7 +13,7 @@ El script reutiliza la variable de usuario de Windows `JWT_SECRET` generada por 
 
 Por defecto, MariaDB usa `localhost:3306`, usuario `root` y contraseña vacía, como XAMPP local. Si tu instalación es distinta, define `DB_URL`, `DB_USERNAME` y `DB_PASSWORD` antes de ejecutar el script.
 
-El servicio se registra en Eureka en `http://localhost:8761/eureka/` (variable `EUREKA_URL`). Si el servidor Eureka aún no está disponible, el servicio arranca igualmente e reintenta el registro en segundo plano; puedes desactivar el registro con `EUREKA_REGISTER=false`.
+El servicio se registra en Eureka en `http://localhost:8761/eureka/` (variable `EUREKA_URL`). Inicia Eureka antes que `granjas-puntos`, Usuarios y Acceso, Mediciones y Gateway para que la resolución de servicios esté disponible al momento de registrar mediciones.
 
 Para detener el servicio, usa `Ctrl+C` en la terminal.
 
@@ -60,4 +60,4 @@ La granja acepta `codigo`, `nombre`, `ubicacion` y opcionalmente `latitud` y `lo
 - Swagger UI: `http://localhost:9094/swagger-ui.html`
 - OpenAPI JSON: `http://localhost:9094/v3/api-docs`
 
-En un emulador Android, el host del computador es `http://10.0.2.2:9094/`. En un teléfono físico, usa la IP local del computador. Las solicitudes HTTP son solo para desarrollo local; publica el servicio con HTTPS.
+El Gateway está disponible en `http://localhost:8080`; la ruta pública conserva los prefijos `/api/v1/granjas/...` y `/api/v1/puntos/...`. Para Swagger usa el puerto directo del servicio (`9094`). En un emulador Android, usa `http://10.0.2.2:8080/` como URL base común. En un teléfono físico, usa la IP local del computador. Las solicitudes HTTP son solo para desarrollo local; publica el servicio con HTTPS.

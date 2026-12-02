@@ -6,6 +6,7 @@ import cl.duoc.mediciones.dto.GranjaResponse;
 import cl.duoc.mediciones.dto.PuntoMedicionResponse;
 import cl.duoc.mediciones.servicio.CatalogoService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.constraints.Positive;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -40,6 +41,7 @@ public class CatalogoController {
     @Operation(summary = "Listar puntos visibles para el usuario autenticado")
     public List<PuntoMedicionResponse> puntos(
             @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "Filtrar por identificador de granja", example = "1")
             @RequestParam(required = false) @Positive Long granjaId) {
         return catalogo.puntos(jwt, granjaId);
     }

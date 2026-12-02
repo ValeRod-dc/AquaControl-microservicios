@@ -3,10 +3,15 @@ package cl.duoc.usuariosacceso;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
+import cl.duoc.usuariosacceso.dto.PuntoCatalogoResponse;
+import cl.duoc.usuariosacceso.error.ServicioDependenciaException;
+import cl.duoc.usuariosacceso.servicio.CatalogoPuntosClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -22,6 +27,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -33,6 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.defer-datasource-initialization=true",
         "spring.sql.init.mode=always",
+        "eureka.client.enabled=false",
+        "spring.cloud.discovery.enabled=false",
         "security.jwt.secret=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
         "app.bootstrap-admin.email=admin@aquacontrol.test",
         "app.bootstrap-admin.password=AdminPass123!"
@@ -48,11 +57,27 @@ class UsuariosAccesoApiTest {
     @Autowired
     private JwtDecoder jwtDecoder;
 
+    @MockitoBean
+    private CatalogoPuntosClient catalogo;
+
     private String tokenJefatura;
     private long idJefatura;
 
     @BeforeEach
     void iniciarSesionJefatura() throws Exception {
+        when(catalogo.listar(any())).thenReturn(List.of(
+                new PuntoCatalogoResponse(1L, 1L),
+                new PuntoCatalogoResponse(2L, 1L),
+                new PuntoCatalogoResponse(3L, 1L),
+                new PuntoCatalogoResponse(4L, 1L),
+                new PuntoCatalogoResponse(5L, 2L),
+                new PuntoCatalogoResponse(6L, 2L),
+                new PuntoCatalogoResponse(7L, 2L),
+                new PuntoCatalogoResponse(8L, 2L),
+                new PuntoCatalogoResponse(9L, 3L),
+                new PuntoCatalogoResponse(10L, 3L),
+                new PuntoCatalogoResponse(11L, 3L),
+                new PuntoCatalogoResponse(12L, 3L)));
         MvcResult resultado = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -103,7 +128,7 @@ class UsuariosAccesoApiTest {
                                   "correo":"operario@aquacontrol.test",
                                   "contrasena":"Operario123!",
                                   "rol":"OPERARIO",
-                                  "granjaIds":[2,5]
+                                  "granjaIds":[2,3]
                                 }
                                 """))
                 .andExpect(status().isCreated())
@@ -111,6 +136,45 @@ class UsuariosAccesoApiTest {
                 .andExpect(jsonPath("$.rol").value("OPERARIO"))
                 .andExpect(jsonPath("$.granjaIds.length()").value(2))
                 .andExpect(jsonPath("$.passwordHash").doesNotExist());
+    }
+
+    @Test
+    void rechazaAsignacionesQueNoExistenEnElCatalogoReal() throws Exception {
+        mockMvc.perform(post("/api/v1/usuarios")
+                        .header("Authorization", "Bearer " + tokenJefatura)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "nombre":"Operario de prueba",
+                                  "correo":"operario-invalido@aquacontrol.test",
+                                  "contrasena":"Operario123!",
+                                  "rol":"OPERARIO",
+                                  "granjaIds":[99]
+                                }
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.mensaje").value(containsString("granjas-puntos")));
+    }
+
+    @Test
+    void noGuardaAsignacionesSiElCatalogoNoEstaDisponible() throws Exception {
+        when(catalogo.listar(any())).thenThrow(
+                new ServicioDependenciaException("Catálogo no disponible", null));
+
+        mockMvc.perform(post("/api/v1/usuarios")
+                        .header("Authorization", "Bearer " + tokenJefatura)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "nombre":"Operario de prueba",
+                                  "correo":"catalogo-no-disponible@aquacontrol.test",
+                                  "contrasena":"Operario123!",
+                                  "rol":"OPERARIO",
+                                  "granjaIds":[1]
+                                }
+                                """))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.mensaje").value("Catálogo no disponible"));
     }
 
     @Test

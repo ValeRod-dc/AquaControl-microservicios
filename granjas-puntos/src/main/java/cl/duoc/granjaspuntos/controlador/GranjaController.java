@@ -7,6 +7,7 @@ import cl.duoc.granjaspuntos.dto.GranjaResponse;
 import cl.duoc.granjaspuntos.dto.PuntoMedicionResponse;
 import cl.duoc.granjaspuntos.servicio.GranjaService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
@@ -45,13 +46,17 @@ public class GranjaController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Consultar una granja por su id")
-    public GranjaResponse obtener(@PathVariable @Positive Long id) {
+    public GranjaResponse obtener(
+            @Parameter(description = "Identificador de la granja", example = "1")
+            @PathVariable @Positive Long id) {
         return granjas.obtener(id);
     }
 
     @GetMapping("/{id}/puntos")
     @Operation(summary = "Listar los puntos de medición de una granja")
-    public List<PuntoMedicionResponse> puntos(@PathVariable @Positive Long id) {
+    public List<PuntoMedicionResponse> puntos(
+            @Parameter(description = "Identificador de la granja", example = "1")
+            @PathVariable @Positive Long id) {
         return granjas.puntosDeGranja(id);
     }
 
@@ -67,6 +72,7 @@ public class GranjaController {
     @PreAuthorize("hasAnyAuthority('ROLE_SUPERVISOR', 'ROLE_JEFATURA')")
     @Operation(summary = "Actualizar una granja (Supervisor o Jefatura)")
     public GranjaResponse actualizar(
+            @Parameter(description = "Identificador de la granja", example = "1")
             @PathVariable @Positive Long id, @Valid @RequestBody GranjaRequest solicitud) {
         return granjas.actualizar(id, solicitud);
     }
@@ -74,7 +80,9 @@ public class GranjaController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyAuthority('ROLE_SUPERVISOR', 'ROLE_JEFATURA')")
     @Operation(summary = "Eliminar una granja sin puntos asociados (Supervisor o Jefatura)")
-    public ResponseEntity<Void> eliminar(@PathVariable @Positive Long id) {
+    public ResponseEntity<Void> eliminar(
+            @Parameter(description = "Identificador de la granja", example = "1")
+            @PathVariable @Positive Long id) {
         granjas.eliminar(id);
         return ResponseEntity.noContent().build();
     }

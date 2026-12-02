@@ -18,10 +18,20 @@ if ([string]::IsNullOrWhiteSpace($secret)) {
 }
 $env:JWT_SECRET = $secret
 
+$apiKey = [Environment]::GetEnvironmentVariable("ALERTAS_API_KEY", "User")
+if ([string]::IsNullOrWhiteSpace($apiKey)) {
+    $apiKey = [Environment]::GetEnvironmentVariable("ALERTAS_API_KEY", "Process")
+}
+if ([string]::IsNullOrWhiteSpace($apiKey)) {
+    $apiKey = "alertas-interna-local"
+}
+$env:ALERTAS_API_KEY = $apiKey
+
 try {
     Set-Location $PSScriptRoot
     & .\mvnw.cmd spring-boot:run
     exit $LASTEXITCODE
 } finally {
     Remove-Item Env:\JWT_SECRET -ErrorAction SilentlyContinue
+    Remove-Item Env:\ALERTAS_API_KEY -ErrorAction SilentlyContinue
 }

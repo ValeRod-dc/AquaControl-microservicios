@@ -9,6 +9,7 @@ import cl.duoc.usuariosacceso.dto.UsuarioUpdateRequest;
 import cl.duoc.usuariosacceso.seguridad.JwtIdentity;
 import cl.duoc.usuariosacceso.servicio.UsuarioService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -60,7 +61,9 @@ public class UsuarioController {
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_JEFATURA')")
     @Operation(summary = "Consultar usuario por ID (solo jefatura)")
-    public UsuarioResponse buscar(@PathVariable Long id) {
+    public UsuarioResponse buscar(
+            @Parameter(description = "Identificador del usuario", example = "12")
+            @PathVariable Long id) {
         return usuarios.buscar(id);
     }
 
@@ -68,22 +71,30 @@ public class UsuarioController {
     @PreAuthorize("hasAuthority('ROLE_JEFATURA')")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Crear usuario con rol y granjas asignadas (solo jefatura)")
-    public UsuarioResponse crear(@Valid @RequestBody UsuarioCreateRequest solicitud) {
-        return usuarios.crear(solicitud);
+    public UsuarioResponse crear(
+            @Valid @RequestBody UsuarioCreateRequest solicitud,
+            @AuthenticationPrincipal Jwt jwt) {
+        return usuarios.crear(solicitud, jwt);
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_JEFATURA')")
     @Operation(summary = "Actualizar usuario (solo jefatura)")
-    public UsuarioResponse actualizar(@PathVariable Long id, @Valid @RequestBody UsuarioUpdateRequest solicitud) {
-        return usuarios.actualizar(id, solicitud);
+    public UsuarioResponse actualizar(
+            @Parameter(description = "Identificador del usuario", example = "12")
+            @PathVariable Long id,
+            @Valid @RequestBody UsuarioUpdateRequest solicitud,
+            @AuthenticationPrincipal Jwt jwt) {
+        return usuarios.actualizar(id, solicitud, jwt);
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLE_JEFATURA')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Desactivar usuario sin borrar su historial (solo jefatura)")
-    public void desactivar(@PathVariable Long id) {
+    public void desactivar(
+            @Parameter(description = "Identificador del usuario", example = "12")
+            @PathVariable Long id) {
         usuarios.desactivar(id);
     }
 }

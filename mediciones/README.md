@@ -1,13 +1,14 @@
 # Microservicio de Mediciones
 
-API REST de AquaControl con Spring Boot 3.4, Java 21, Spring Security, JWT, JPA, MariaDB y Swagger. El catálogo académico contiene 3 granjas y 12 puntos; sus IDs iniciales coinciden con la app Android.
+API REST de AquaControl con Spring Boot 3.4, Java 21, Spring Security, JWT, JPA, MariaDB y Swagger. El catálogo oficial es propiedad de `granjas-puntos`; Mediciones lo consulta en vivo mediante Eureka para mostrar granjas/puntos, validar altas y aplicar las asignaciones del JWT.
 
 ## Requisitos y ejecución
 
 - Java 21 y PowerShell.
 - XAMPP con MySQL/MariaDB iniciado.
+- Eureka, `granjas-puntos` y `alertas-y-desviaciones` deben estar registrados antes de iniciar el servicio. Mediciones se comunica directamente con ellos mediante Eureka.
 - La base `mediciones_db` debe existir antes de arrancar. Flyway crea y actualiza sus tablas automáticamente al iniciar el servicio.
-- En una base existente sin historial Flyway, Flyway la registra como versión 1 y aplica V2/V3, preservando los registros existentes. Los cambios ya presentes en el esquema se detectan sin volver a agregarlos.
+- En una base existente sin historial Flyway, Flyway la registra como versión 1 y aplica las migraciones posteriores. V4 elimina las tablas legacy de alertas y acciones correctivas, ahora propiedad del servicio `alertas-y-desviaciones`.
 - Las migraciones están en `src/main/resources/db/migration`. No ejecutes esos SQL manualmente ni borres `flyway_schema_history`: Flyway registra las versiones y no las repite.
 - Ejecutar `.\run-local.ps1` desde esta carpeta. El servicio escucha en `http://localhost:8083`.
 
@@ -15,7 +16,7 @@ El script reutiliza la variable de usuario de Windows `JWT_SECRET` generada por 
 
 Por defecto, MariaDB usa `localhost:3306`, usuario `root` y contraseña vacía, como XAMPP local. Si tu instalación es distinta, define `DB_URL`, `DB_USERNAME` y `DB_PASSWORD` antes de ejecutar el script.
 
-El simulador genera una medición ficticia para cada uno de los 12 puntos cada cinco minutos (incluido un retardo inicial de cinco minutos). Para desactivarlo en una ejecución local, define `MEDICIONES_SIMULADOR_ENABLED=false`.
+El simulador de datos ficticios está desactivado por defecto para no mezclar datos de demostración con mediciones reales. Solo se activa explícitamente con `MEDICIONES_SIMULADOR_ENABLED=true`; no lo actives en un entorno con datos reales.
 
 Para detener el servicio, usa `Ctrl+C` en la terminal.
 
@@ -31,7 +32,7 @@ Las pruebas usan H2 aislado: validan JWT firmado, autorización por rol, privaci
 
 Todas las rutas `/api/**` requieren un JWT vigente emitido por Usuarios y Acceso. En Swagger, pulsa **Authorize** y pega el `accessToken` sin escribir el prefijo `Bearer`; Swagger lo añade automáticamente. Para obtener un token, inicia sesión en `POST /api/v1/auth/login` del microservicio Usuarios y Acceso.
 
-- **Operario:** puede consultar y registrar mediciones solo en los puntos de sus granjas asignadas.
+- **Operario:** puede consultar y registrar mediciones solo en puntos reales del catálogo que pertenezcan a sus granjas asignadas.
 - **Supervisor:** puede consultar y registrar/verificar mediciones solo en los puntos asignados; revisa alertas y registra acciones correctivas.
 - **Jefatura:** tiene consulta global de mediciones y acceso exclusivo a reportes; no puede registrar ni cerrar alertas.
 - Usuarios y Acceso incluye los IDs de granjas y puntos en el JWT. Al cambiar asignaciones, inicia sesión nuevamente para obtener el alcance actualizado.
@@ -40,10 +41,11 @@ Todas las rutas `/api/**` requieren un JWT vigente emitido por Usuarios y Acceso
 - Una medición se conserva inmutable después de registrarse para mantener su trazabilidad. Correcciones se registran como otra medición.
 - `estado` se calcula en el servidor a partir del cloro: `NORMAL` desde 3.00 hasta 5.00 ppm inclusive; `ADVERTENCIA` desde 2.00 (inclusive) hasta 3.00 (exclusive), o por encima de 5.00 hasta 6.00 (inclusive); `CRITICO` por debajo de 2.00 o por encima de 6.00.
 - El cloro libre se valida y almacena con dos decimales. pH, temperatura y turbidez son campos adicionales.
-- Cada medición en advertencia o crítica genera automáticamente una alerta (cloro insuficiente/excesivo).
-- Operarios registran acciones correctivas. Un Supervisor puede cerrar una alerta solo después de una acción y de una medición posterior, del mismo punto, con estado `NORMAL`. El historial registra responsable, fechas y mediciones relacionadas.
+- Cada medición en advertencia o crítica genera automáticamente una alerta en `alertas-y-desviaciones`, mediante su endpoint interno protegido por `ALERTAS_API_KEY`.
+- Operarios registran acciones correctivas en `alertas-y-desviaciones`. Un Supervisor puede cerrar una alerta solo después de una acción y de una medición posterior, del mismo punto, con estado `NORMAL`. El historial registra responsable, fechas y mediciones relacionadas.
+- Las alertas y acciones correctivas solo se guardan en la base propiedad de `alertas-y-desviaciones`; Mediciones las consulta y registra mediante su API.
 
-El catálogo de granjas y puntos se conserva en esta base de datos de Mediciones. Usuarios y Acceso mantiene asignaciones por ID sin llaves foráneas entre bases de datos.
+Usuarios y Acceso valida las asignaciones contra `granjas-puntos`; Mediciones valida el punto solicitado contra el catálogo actual y el JWT. Si el catálogo no está disponible, responde `503` en vez de aceptar datos desactualizados. Los reportes consultan alertas y acciones al microservicio dueño.
 
 ## Endpoints
 
@@ -56,9 +58,6 @@ El catálogo de granjas y puntos se conserva en esta base de datos de Mediciones
 | GET | `/api/v1/mediciones/{id}/evidencia` | Operario, Supervisor, Jefatura | Descarga la evidencia de una medición |
 | GET | `/api/v1/catalogo/granjas` | Todos los roles | Lista las granjas visibles para el usuario |
 | GET | `/api/v1/catalogo/puntos` | Todos los roles | Lista puntos visibles; acepta `granjaId` |
-| GET | `/api/v1/alertas` | Operario, Supervisor | Consulta alertas asignadas, filtrables por granja, punto, estado y período |
-| POST | `/api/v1/alertas/{id}/acciones` | Operario, Supervisor | Registra una acción correctiva y su responsable |
-| POST | `/api/v1/alertas/{id}/cerrar` | Supervisor | Cierra con ID de medición posterior normal del mismo punto |
 | GET | `/api/v1/mediciones/reporte` | Jefatura | Reporte de mediciones, alertas y acciones; filtros por granja, punto y período |
 | GET | `/api/v1/mediciones/reporte/pdf` | Jefatura | Descarga el reporte filtrado como PDF |
 | GET | `/api/v1/mediciones/reporte/excel` | Jefatura | Descarga el reporte filtrado como libro XLSX |
@@ -74,4 +73,4 @@ El reporte devuelve total, promedio, mínimo y máximo de cloro, promedios adici
 - Swagger UI: `http://localhost:8083/swagger-ui.html`
 - OpenAPI JSON: `http://localhost:8083/v3/api-docs`
 
-En un emulador Android, el host del computador es `http://10.0.2.2:8083/`. En un teléfono físico, usa la IP local del computador. Las solicitudes HTTP son solo para desarrollo local; publica el servicio con HTTPS.
+El Gateway está disponible en `http://localhost:8080`; la ruta de Mediciones es la misma `/api/v1/mediciones/...`. Para Swagger usa el puerto directo del servicio (`8083`). En un emulador Android usa `http://10.0.2.2:8080/` como base común. En un teléfono físico, usa la IP local del computador. Las solicitudes HTTP son solo para desarrollo local; publica el servicio con HTTPS.

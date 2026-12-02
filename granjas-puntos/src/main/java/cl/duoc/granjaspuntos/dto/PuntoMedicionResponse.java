@@ -1,14 +1,23 @@
 package cl.duoc.granjaspuntos.dto;
 
 import cl.duoc.granjaspuntos.modelo.PuntoMedicion;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 public record PuntoMedicionResponse(
+        @Schema(description = "Identificador del punto de medición", example = "1")
         Long id,
+        @Schema(description = "Identificador de la granja", example = "1")
         Long granjaId,
+        @Schema(description = "Nombre de la granja", example = "Granja El Roble")
         String granja,
+        @Schema(description = "Código único del punto", example = "A-1")
         String codigo,
+        @Schema(description = "Nombre del punto de medición", example = "Bebedero Galpón A-1")
         String nombre,
+        @Schema(description = "Galpón donde está ubicado el punto", example = "Galpón A")
         String galpon,
+        @Schema(description = "Tipo de punto de medición", example = "BEBEDERO",
+                allowableValues = {"BEBEDERO", "ESTANQUE", "DISTRIBUCION"})
         String tipo) {
 
     public static PuntoMedicionResponse desde(PuntoMedicion punto) {

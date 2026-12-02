@@ -86,7 +86,9 @@ public class MedicionController {
             @Parameter(description = "Fecha/hora máxima ISO local", example = "2026-11-30T23:59:59")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
             LocalDateTime fechaHasta,
+            @Parameter(description = "Número de página (base cero)", example = "0")
             @RequestParam(defaultValue = "0") @Min(0) @Max(1000000) int pagina,
+            @Parameter(description = "Cantidad máxima de resultados por página", example = "20")
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int tamano) {
         return mediciones.listar(jwt, puntoId, granjaId, estado, fechaDesde, fechaHasta, pagina, tamano);
     }
@@ -94,7 +96,9 @@ public class MedicionController {
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyAuthority('ROLE_OPERARIO', 'ROLE_SUPERVISOR', 'ROLE_JEFATURA')")
     @Operation(summary = "Consultar medición por ID; el operario solo puede consultar las propias")
-    public MedicionResponse buscar(@PathVariable @Positive Long id, @AuthenticationPrincipal Jwt jwt) {
+    public MedicionResponse buscar(
+            @Parameter(description = "Identificador de la medición", example = "42")
+            @PathVariable @Positive Long id, @AuthenticationPrincipal Jwt jwt) {
         return mediciones.buscar(id, jwt);
     }
 
@@ -102,6 +106,7 @@ public class MedicionController {
     @PreAuthorize("hasAnyAuthority('ROLE_OPERARIO', 'ROLE_SUPERVISOR')")
     @Operation(summary = "Subir evidencia fotográfica JPG, PNG o WEBP")
     public ResponseEntity<Map<String, String>> subirEvidencia(
+            @Parameter(description = "Identificador de la medición", example = "42")
             @PathVariable @Positive Long id,
             @RequestPart("archivo") MultipartFile archivo,
             @AuthenticationPrincipal Jwt jwt) {
@@ -113,6 +118,7 @@ public class MedicionController {
     @PreAuthorize("hasAnyAuthority('ROLE_OPERARIO', 'ROLE_SUPERVISOR', 'ROLE_JEFATURA')")
     @Operation(summary = "Descargar evidencia fotográfica de una medición")
     public ResponseEntity<Resource> descargarEvidencia(
+            @Parameter(description = "Identificador de la medición", example = "42")
             @PathVariable @Positive Long id,
             @AuthenticationPrincipal Jwt jwt) {
         Resource archivo = evidencias.descargar(id, jwt);
@@ -145,10 +151,14 @@ public class MedicionController {
     @Operation(summary = "Exportar reporte de mediciones a PDF")
     public ResponseEntity<byte[]> reportePdf(
             @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "Filtrar por identificador de granja", example = "1")
             @RequestParam(required = false) @Positive Long granjaId,
+            @Parameter(description = "Filtrar por identificador de punto", example = "1")
             @RequestParam(required = false) @Positive Long puntoId,
+            @Parameter(description = "Filtrar desde esta fecha y hora local", example = "2026-11-01T00:00:00")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
             LocalDateTime fechaDesde,
+            @Parameter(description = "Filtrar hasta esta fecha y hora local", example = "2026-11-30T23:59:59")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
             LocalDateTime fechaHasta) throws java.io.IOException {
         byte[] archivo = exportaciones.generarPdf(
@@ -165,10 +175,14 @@ public class MedicionController {
     @Operation(summary = "Exportar reporte de mediciones a Excel")
     public ResponseEntity<byte[]> reporteExcel(
             @AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "Filtrar por identificador de granja", example = "1")
             @RequestParam(required = false) @Positive Long granjaId,
+            @Parameter(description = "Filtrar por identificador de punto", example = "1")
             @RequestParam(required = false) @Positive Long puntoId,
+            @Parameter(description = "Filtrar desde esta fecha y hora local", example = "2026-11-01T00:00:00")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
             LocalDateTime fechaDesde,
+            @Parameter(description = "Filtrar hasta esta fecha y hora local", example = "2026-11-30T23:59:59")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
             LocalDateTime fechaHasta) throws java.io.IOException {
         byte[] archivo = exportaciones.generarExcel(

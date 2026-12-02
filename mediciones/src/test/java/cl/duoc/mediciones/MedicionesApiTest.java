@@ -3,16 +3,25 @@ package cl.duoc.mediciones;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
-
+import java.util.UUID;
+import jakarta.validation.ValidatorFactory;
+import cl.duoc.mediciones.dto.CrearMedicionRequest;
+import cl.duoc.mediciones.dto.GranjaCatalogoResponse;
+import cl.duoc.mediciones.dto.PuntoCatalogoResponse;
+import cl.duoc.mediciones.dto.AlertaCatalogoResponse;
+import cl.duoc.mediciones.dto.AccionCorrectivaCatalogoResponse;
+import cl.duoc.mediciones.error.ServicioDependenciaException;
+import cl.duoc.mediciones.servicio.AlertasClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import cl.duoc.mediciones.modelo.EstadoMedicion;
 import cl.duoc.mediciones.modelo.Medicion;
 import cl.duoc.mediciones.repositorio.MedicionRepository;
-import cl.duoc.mediciones.repositorio.AlertaRepository;
 import cl.duoc.mediciones.servicio.SimuladorMediciones;
+import cl.duoc.mediciones.servicio.CatalogoPuntosClient;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +54,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -55,6 +69,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.flyway.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop",
+        "mediciones.simulador.enabled=true",
+        "eureka.client.enabled=false",
+        "spring.cloud.discovery.enabled=false",
         "security.jwt.secret=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
 })
 class MedicionesApiTest {
@@ -77,13 +94,19 @@ class MedicionesApiTest {
     private ObjectMapper objectMapper;
 
     @Autowired
+    private ValidatorFactory validatorFactory;
+
+    @Autowired
     private MedicionRepository mediciones;
 
     @Autowired
-    private AlertaRepository alertas;
-
-    @Autowired
     private SimuladorMediciones simulador;
+
+    @MockitoBean
+    private CatalogoPuntosClient catalogo;
+
+    @MockitoBean
+    private AlertasClient alertasClient;
 
     private String tokenOperario;
     private String tokenSupervisor;
@@ -91,6 +114,38 @@ class MedicionesApiTest {
 
     @BeforeEach
     void crearTokens() {
+        when(alertasClient.listar(any(), nullable(Long.class), nullable(Long.class),
+                nullable(LocalDateTime.class), nullable(LocalDateTime.class)))
+                .thenReturn(List.of());
+        when(catalogo.listarGranjas(any())).thenReturn(List.of(
+                new GranjaCatalogoResponse(1L, "G1", "Granja El Roble", "Melipilla", null, null),
+                new GranjaCatalogoResponse(2L, "G2", "Granja Los Aromos", "San Antonio", null, null),
+                new GranjaCatalogoResponse(3L, "G3", "Granja La Esperanza", "Talagante", null, null)));
+        when(catalogo.listarPuntos(any())).thenReturn(List.of(
+                new PuntoCatalogoResponse(1L, 1L, "Granja El Roble", "A-1", "Bebedero Galpón A-1",
+                        "Galpón A", "BEBEDERO"),
+                new PuntoCatalogoResponse(2L, 1L, "Granja El Roble", "A-2", "Bebedero Galpón A-2",
+                        "Galpón A", "BEBEDERO"),
+                new PuntoCatalogoResponse(3L, 1L, "Granja El Roble", "G1-EST", "Estanque Principal G1",
+                        "Galpón A", "ESTANQUE"),
+                new PuntoCatalogoResponse(4L, 1L, "Granja El Roble", "G1-LIN", "Línea Distribución G1",
+                        "Galpón A", "DISTRIBUCION"),
+                new PuntoCatalogoResponse(5L, 2L, "Granja Los Aromos", "B-1", "Bebedero Galpón B-1",
+                        "Galpón B", "BEBEDERO"),
+                new PuntoCatalogoResponse(6L, 2L, "Granja Los Aromos", "B-2", "Bebedero Galpón B-2",
+                        "Galpón B", "BEBEDERO"),
+                new PuntoCatalogoResponse(7L, 2L, "Granja Los Aromos", "G2-EST", "Estanque Principal G2",
+                        "Galpón B", "ESTANQUE"),
+                new PuntoCatalogoResponse(8L, 2L, "Granja Los Aromos", "G2-LIN", "Línea Distribución G2",
+                        "Galpón B", "DISTRIBUCION"),
+                new PuntoCatalogoResponse(9L, 3L, "Granja La Esperanza", "C-1", "Bebedero Galpón C-1",
+                        "Galpón C", "BEBEDERO"),
+                new PuntoCatalogoResponse(10L, 3L, "Granja La Esperanza", "C-2", "Bebedero Galpón C-2",
+                        "Galpón C", "BEBEDERO"),
+                new PuntoCatalogoResponse(11L, 3L, "Granja La Esperanza", "G3-EST", "Estanque Principal G3",
+                        "Galpón C", "ESTANQUE"),
+                new PuntoCatalogoResponse(12L, 3L, "Granja La Esperanza", "G3-LIN", "Línea Distribución G3",
+                        "Galpón C", "DISTRIBUCION")));
         tokenOperario = token(12L, "ROLE_OPERARIO");
         tokenSupervisor = token(20L, "ROLE_SUPERVISOR");
         tokenJefatura = token(30L, "ROLE_JEFATURA");
@@ -105,6 +160,27 @@ class MedicionesApiTest {
         mockMvc.perform(get("/api/v1/mediciones")
                         .header("Authorization", "Bearer token-invalido"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void validatorComparaFechasConLaHoraDeChile() {
+        assertEquals(
+                ZoneId.of("America/Santiago"),
+                validatorFactory.getClockProvider().getClock().getZone());
+
+        var solicitud = new CrearMedicionRequest(
+                1L,
+                new BigDecimal("4.00"),
+                new BigDecimal("7.00"),
+                new BigDecimal("18.00"),
+                new BigDecimal("2.000"),
+                LocalDateTime.now(ZoneId.of("America/Santiago")).plusMinutes(1),
+                null,
+                null,
+                UUID.randomUUID().toString());
+
+        assertTrue(validatorFactory.getValidator().validate(solicitud).stream()
+                .anyMatch(error -> error.getPropertyPath().toString().equals("fechaHora")));
     }
 
     @Test
@@ -156,6 +232,7 @@ class MedicionesApiTest {
                         .content(solicitud))
                 .andExpect(status().isCreated());
 
+        when(catalogo.listarPuntos(any())).thenThrow(new RuntimeException("Catalog unavailable"));
         mockMvc.perform(post("/api/v1/mediciones")
                         .header("Authorization", "Bearer " + tokenOperario)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -262,6 +339,47 @@ class MedicionesApiTest {
     }
 
     @Test
+    void rechazaPuntosQueNoExistenEnElCatalogoDeGranjasPuntos() throws Exception {
+        mockMvc.perform(post("/api/v1/mediciones")
+                        .header("Authorization", "Bearer " + tokenOperario)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "puntoId": 99,
+                                  "cloroLibre": 4.20,
+                                  "ph": 7.20,
+                                  "temperatura": 18.50,
+                                  "turbidez": 2.300
+                                }
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.mensaje").value("Punto de medición no encontrado"));
+    }
+
+    @Test
+    void noRegistraMedicionesSiNoPuedeValidarElCatalogoReal() throws Exception {
+        when(catalogo.listarPuntos(any())).thenThrow(
+                new ServicioDependenciaException("Catálogo no disponible", null));
+
+        mockMvc.perform(post("/api/v1/mediciones")
+                        .header("Authorization", "Bearer " + tokenOperario)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "puntoId": 1,
+                                  "cloroLibre": 4.20,
+                                  "ph": 7.20,
+                                  "temperatura": 18.50,
+                                  "turbidez": 2.300
+                                }
+                                """))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.mensaje").value("Catálogo no disponible"));
+
+        assertEquals(0, mediciones.count());
+    }
+
+    @Test
     void swaggerDescribeElBearerYLosEjemplosDeMedicion() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
@@ -301,6 +419,34 @@ class MedicionesApiTest {
                 .andExpect(jsonPath("$.promedioCloroLibre").value(3.35))
                 .andExpect(jsonPath("$.medicionesPorEstado.NORMAL").value(1))
                 .andExpect(jsonPath("$.medicionesPorEstado.ADVERTENCIA").value(1));
+    }
+
+    @Test
+    void reporteLeeAlertasYAccionesDelMicroservicioPropietario() throws Exception {
+        mediciones.save(medicion(12L, 1L, "4.200"));
+        when(alertasClient.listar(any(), nullable(Long.class), nullable(Long.class),
+                nullable(LocalDateTime.class), nullable(LocalDateTime.class)))
+                .thenReturn(List.of(
+                        new AlertaCatalogoResponse(101L, "EN_PROCESO",
+                                LocalDateTime.of(2026, 11, 30, 10, 0),
+                                List.of(new AccionCorrectivaCatalogoResponse(
+                                        201L, 1L, 12L, "Se ajustó la dosificación",
+                                        LocalDateTime.of(2026, 11, 30, 10, 30)))),
+                        new AlertaCatalogoResponse(102L, "CERRADA",
+                                LocalDateTime.of(2026, 11, 30, 9, 0), List.of())));
+
+        mockMvc.perform(get("/api/v1/mediciones/reporte")
+                        .header("Authorization", "Bearer " + tokenJefatura)
+                        .param("granjaId", "1")
+                        .param("fechaDesde", "2026-11-30T00:00:00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alertasAbiertas").value(1))
+                .andExpect(jsonPath("$.alertasCerradas").value(1))
+                .andExpect(jsonPath("$.accionesCorrectivas").value(1));
+
+        verify(alertasClient).listar(any(), org.mockito.ArgumentMatchers.eq(1L),
+                nullable(Long.class), org.mockito.ArgumentMatchers.eq(LocalDateTime.of(2026, 11, 30, 0, 0)),
+                nullable(LocalDateTime.class));
     }
 
     @Test
@@ -359,81 +505,6 @@ class MedicionesApiTest {
                         .param("granjaId", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
-    }
-
-    @Test
-    void generaAlertaRegistraAccionYSoloSupervisorLaCierraConVerificacionNormal() throws Exception {
-        MvcResult medicionFueraRango = mockMvc.perform(post("/api/v1/mediciones")
-                        .header("Authorization", "Bearer " + tokenOperario)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "puntoId": 2,
-                                  "cloroLibre": 2.50,
-                                  "ph": 6.80,
-                                  "temperatura": 18.50,
-                                  "turbidez": 2.300,
-                                  "fechaHora": "2026-11-30T10:00:00"
-                                }
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn();
-        long medicionId = objectMapper.readTree(medicionFueraRango.getResponse().getContentAsString())
-                .path("id").asLong();
-
-        MvcResult alertaResult = mockMvc.perform(get("/api/v1/alertas")
-                        .header("Authorization", "Bearer " + tokenOperario)
-                        .param("estado", "ABIERTA"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].tipo").value("CLORO_INSUFICIENTE"))
-                .andExpect(jsonPath("$[0].severidad").value("ADVERTENCIA"))
-                .andReturn();
-        long alertaId = objectMapper.readTree(alertaResult.getResponse().getContentAsString())
-                .get(0).path("id").asLong();
-        assertEquals(1, alertas.count());
-
-        mockMvc.perform(post("/api/v1/alertas/{id}/acciones", alertaId)
-                        .header("Authorization", "Bearer " + tokenOperario)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"descripcion":"Se ajustó la dosificación y se limpió el dosificador"}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.estado").value("EN_PROCESO"))
-                .andExpect(jsonPath("$.acciones[0].responsableUserId").value(12));
-
-        MvcResult verificacion = mockMvc.perform(post("/api/v1/mediciones")
-                        .header("Authorization", "Bearer " + tokenOperario)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "puntoId": 2,
-                                  "cloroLibre": 4.00,
-                                  "ph": 7.00,
-                                  "temperatura": 18.00,
-                                  "turbidez": 1.000,
-                                  "fechaHora": "2026-11-30T11:00:00"
-                                }
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn();
-        long verificacionId = objectMapper.readTree(verificacion.getResponse().getContentAsString())
-                .path("id").asLong();
-
-        mockMvc.perform(post("/api/v1/alertas/{id}/cerrar", alertaId)
-                        .header("Authorization", "Bearer " + tokenOperario)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"medicionVerificacionId\":" + verificacionId + "}"))
-                .andExpect(status().isForbidden());
-
-        mockMvc.perform(post("/api/v1/alertas/{id}/cerrar", alertaId)
-                        .header("Authorization", "Bearer " + tokenSupervisor)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"medicionVerificacionId\":" + verificacionId + "}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.estado").value("CERRADA"))
-                .andExpect(jsonPath("$.medicionId").value(medicionId))
-                .andExpect(jsonPath("$.medicionVerificacionId").value(verificacionId));
     }
 
     @Test

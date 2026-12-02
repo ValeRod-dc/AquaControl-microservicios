@@ -11,7 +11,6 @@ CREATE TABLE IF NOT EXISTS granjas (
     PRIMARY KEY (id),
     UNIQUE KEY uk_granjas_codigo (codigo)
 ) ENGINE=InnoDB;
-
 CREATE TABLE IF NOT EXISTS puntos_medicion (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     granja_id BIGINT UNSIGNED NOT NULL,
@@ -66,34 +65,4 @@ CREATE TABLE IF NOT EXISTS mediciones (
     KEY idx_mediciones_punto_fecha (punto_id, fecha_hora),
     KEY idx_mediciones_usuario_fecha (registrado_por_user_id, fecha_hora),
     KEY idx_mediciones_estado_fecha (estado, fecha_hora)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS alertas (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    medicion_id BIGINT UNSIGNED NOT NULL,
-    punto_id BIGINT UNSIGNED NOT NULL,
-    registrada_por_user_id BIGINT UNSIGNED NOT NULL,
-    severidad VARCHAR(16) NOT NULL,
-    tipo VARCHAR(32) NOT NULL,
-    estado VARCHAR(16) NOT NULL DEFAULT 'ABIERTA',
-    fecha_hora DATETIME(3) NOT NULL,
-    cerrada_en TIMESTAMP NULL,
-    cerrada_por_user_id BIGINT UNSIGNED NULL,
-    medicion_verificacion_id BIGINT UNSIGNED NULL,
-    PRIMARY KEY (id),
-    KEY idx_alertas_punto_estado_fecha (punto_id, estado, fecha_hora),
-    CONSTRAINT fk_alertas_medicion FOREIGN KEY (medicion_id) REFERENCES mediciones (id)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS acciones_correctivas (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    alerta_id BIGINT UNSIGNED NOT NULL,
-    medicion_id BIGINT UNSIGNED NOT NULL,
-    responsable_user_id BIGINT UNSIGNED NOT NULL,
-    descripcion TEXT NOT NULL,
-    registrada_en DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-    PRIMARY KEY (id),
-    KEY idx_acciones_alerta_fecha (alerta_id, registrada_en),
-    CONSTRAINT fk_acciones_alerta FOREIGN KEY (alerta_id) REFERENCES alertas (id),
-    CONSTRAINT fk_acciones_medicion FOREIGN KEY (medicion_id) REFERENCES mediciones (id)
 ) ENGINE=InnoDB;

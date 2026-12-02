@@ -34,6 +34,11 @@ public class ManejadorErrores {
         return responder(HttpStatus.FORBIDDEN, ex.getMessage(), Map.of(), request);
     }
 
+    @ExceptionHandler(ServicioDependenciaException.class)
+    ResponseEntity<ApiError> servicioDependencia(ServicioDependenciaException ex, HttpServletRequest request) {
+        return responder(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), Map.of(), request);
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiError> solicitudInvalida(MethodArgumentNotValidException ex, HttpServletRequest request) {
         Map<String, String> campos = new TreeMap<>();

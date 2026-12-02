@@ -17,17 +17,15 @@ import cl.duoc.mediciones.dto.CrearMedicionRequest;
 import cl.duoc.mediciones.dto.MedicionResponse;
 import cl.duoc.mediciones.dto.PaginaMedicionesResponse;
 import cl.duoc.mediciones.dto.ReporteMedicionesResponse;
+import cl.duoc.mediciones.dto.PuntoCatalogoResponse;
+import cl.duoc.mediciones.dto.AlertaCatalogoResponse;
+import cl.duoc.mediciones.dto.CrearAlertaRequest;
 import cl.duoc.mediciones.error.RecursoNoEncontradoException;
 import cl.duoc.mediciones.error.ConflictoOperacionException;
 import cl.duoc.mediciones.modelo.EstadoMedicion;
-import cl.duoc.mediciones.modelo.Alerta;
-import cl.duoc.mediciones.modelo.EstadoAlerta;
 import cl.duoc.mediciones.modelo.Medicion;
 import cl.duoc.mediciones.modelo.PuntoMedicion;
-import cl.duoc.mediciones.repositorio.AccionCorrectivaRepository;
-import cl.duoc.mediciones.repositorio.AlertaRepository;
 import cl.duoc.mediciones.repositorio.MedicionRepository;
-import cl.duoc.mediciones.repositorio.PuntoMedicionRepository;
 import cl.duoc.mediciones.seguridad.JwtIdentity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.data.domain.Page;
@@ -41,22 +39,16 @@ import org.springframework.security.oauth2.jwt.Jwt;
 public class MedicionService {
 
     private final MedicionRepository mediciones;
-    private final PuntoMedicionRepository puntos;
     private final AlcancePuntosService alcance;
-    private final AlertaRepository alertas;
-    private final AccionCorrectivaRepository acciones;
+    private final AlertasClient alertasRemotas;
 
     public MedicionService(
             MedicionRepository mediciones,
-            PuntoMedicionRepository puntos,
             AlcancePuntosService alcance,
-            AlertaRepository alertas,
-            AccionCorrectivaRepository acciones) {
+            AlertasClient alertasRemotas) {
         this.mediciones = mediciones;
-        this.puntos = puntos;
         this.alcance = alcance;
-        this.alertas = alertas;
-        this.acciones = acciones;
+        this.alertasRemotas = alertasRemotas;
     }
 
     @Transactional
@@ -64,7 +56,6 @@ public class MedicionService {
         if (JwtIdentity.esJefatura(jwt)) {
             throw new AccessDeniedException("Jefatura tiene acceso de consulta, no de registro");
         }
-        validarPuntoAsignado(solicitud.puntoId(), jwt);
         Long usuarioId = JwtIdentity.userId(jwt);
         if (solicitud.clientRequestId() != null) {
             var existente = mediciones.findByClientRequestId(solicitud.clientRequestId());
@@ -76,6 +67,7 @@ public class MedicionService {
                 return MedicionResponse.desde(existente.get());
             }
         }
+        validarPuntoAsignado(solicitud.puntoId(), jwt);
 
         Medicion medicion = new Medicion(
                 solicitud.puntoId(),
@@ -102,12 +94,12 @@ public class MedicionService {
             LocalDateTime fechaHasta,
             int pagina,
             int tamano) {
-        Set<Long> puntosVisibles = filtrarPuntos(jwt, granjaId, puntoId);
-        if (puntosVisibles.isEmpty()) {
+        CatalogoAlcance catalogo = cargarAlcance(jwt, granjaId, puntoId);
+        if (catalogo.permitidos().isEmpty()) {
             return new PaginaMedicionesResponse(List.of(), pagina, tamano, 0, 0);
         }
         Page<Medicion> resultados = mediciones.buscar(
-                puntosVisibles,
+                catalogo.permitidos(),
                 puntoId,
                 estado,
                 fechaDesde,
@@ -142,10 +134,10 @@ public class MedicionService {
         if (fechaDesde != null && fechaHasta != null && fechaDesde.isAfter(fechaHasta)) {
             throw new ConflictoOperacionException("fechaDesde no puede ser posterior a fechaHasta");
         }
-        Set<Long> puntosVisibles = filtrarPuntos(jwt, granjaId, puntoId);
-        if (puntosVisibles.isEmpty()) return reporteVacio(fechaDesde, fechaHasta, granjaId, puntoId);
+        CatalogoAlcance catalogo = cargarAlcance(jwt, granjaId, puntoId);
+        if (catalogo.permitidos().isEmpty()) return reporteVacio(fechaDesde, fechaHasta, granjaId, puntoId);
         Page<Medicion> pagina = mediciones.buscar(
-                puntosVisibles,
+                catalogo.permitidos(),
                 puntoId,
                 null,
                 fechaDesde,
@@ -179,17 +171,14 @@ public class MedicionService {
         }
 
         long cantidad = pagina.getTotalElements();
-        List<ReportePuntoResponse> comparacion = compararPorPunto(pagina.getContent());
-        List<Alerta> alertasPeriodo = alertas.findAllByPuntoIdIn(puntosVisibles).stream()
-                .filter(alerta -> fechaDesde == null || !alerta.getFechaHora().isBefore(fechaDesde))
-                .filter(alerta -> fechaHasta == null || !alerta.getFechaHora().isAfter(fechaHasta))
-                .toList();
-        List<Long> idsAlertas = alertasPeriodo.stream().map(Alerta::getId).toList();
-        long accionesTotales = idsAlertas.isEmpty() ? 0
-                : acciones.findAllByAlertaIdIn(idsAlertas).size();
-        long abiertas = alertasPeriodo.stream()
-                .filter(alerta -> alerta.getEstado() != EstadoAlerta.CERRADA).count();
-        long cerradas = alertasPeriodo.size() - abiertas;
+        List<ReportePuntoResponse> comparacion = compararPorPunto(pagina.getContent(), catalogo.puntos());
+        List<AlertaCatalogoResponse> alertasPeriodo =
+                alertasRemotas.listar(jwt, granjaId, puntoId, fechaDesde, fechaHasta);
+        long cerradas = alertasPeriodo.stream().filter(alerta -> "CERRADA".equals(alerta.estado())).count();
+        long abiertas = alertasPeriodo.size() - cerradas;
+        long accionesTotales = alertasPeriodo.stream()
+                .mapToLong(alerta -> alerta.acciones() == null ? 0 : alerta.acciones().size())
+                .sum();
         return new ReporteMedicionesResponse(
                 fechaDesde,
                 fechaHasta,
@@ -233,7 +222,7 @@ public class MedicionService {
         if (guardada.getEstado() != EstadoMedicion.NORMAL) {
             String tipo = guardada.getCloroLibre().compareTo(new BigDecimal("3.00")) < 0
                     ? "CLORO_INSUFICIENTE" : "CLORO_EXCESIVO";
-            alertas.save(new Alerta(
+            alertasRemotas.registrar(new CrearAlertaRequest(
                     guardada.getId(),
                     guardada.getPuntoId(),
                     guardada.getRegistradoPorUserId(),
@@ -244,34 +233,45 @@ public class MedicionService {
         return guardada;
     }
 
-    private Set<Long> filtrarPuntos(Jwt jwt, Long granjaId, Long puntoId) {
-        Set<Long> permitidos = new HashSet<>(alcance.permitidos(jwt));
+    private CatalogoAlcance cargarAlcance(Jwt jwt, Long granjaId, Long puntoId) {
+        List<PuntoCatalogoResponse> puntosCatalogo = alcance.catalogo(jwt);
+        Set<Long> permitidos = new HashSet<>(alcance.permitidos(jwt, puntosCatalogo));
         if (granjaId != null) {
-            Set<Long> deGranja = puntos.findAllByGranjaIdIn(List.of(granjaId)).stream()
-                    .map(PuntoMedicion::getId).collect(java.util.stream.Collectors.toSet());
+            Set<Long> deGranja = puntosCatalogo.stream()
+                    .filter(punto -> punto.granjaId().equals(granjaId))
+                    .map(PuntoCatalogoResponse::id)
+                    .collect(java.util.stream.Collectors.toSet());
             permitidos.retainAll(deGranja);
         }
-        if (puntoId != null) permitidos.retainAll(Set.of(puntoId));
-        return permitidos;
+        if (puntoId != null) {
+            permitidos.retainAll(puntosCatalogo.stream()
+                    .filter(punto -> punto.id().equals(puntoId))
+                    .map(PuntoCatalogoResponse::id)
+                    .collect(java.util.stream.Collectors.toSet()));
+        }
+        return new CatalogoAlcance(puntosCatalogo, permitidos);
     }
 
     private void validarPuntoAsignado(Long puntoId, Jwt jwt) {
-        if (!puntos.existsById(puntoId)) {
+        List<PuntoCatalogoResponse> puntosCatalogo = alcance.catalogo(jwt);
+        if (puntosCatalogo.stream().noneMatch(punto -> punto.id().equals(puntoId))) {
             throw new RecursoNoEncontradoException("Punto de medición no encontrado");
         }
-        if (!alcance.puedeAcceder(jwt, puntoId)) {
+        if (!alcance.permitidos(jwt, puntosCatalogo).contains(puntoId)) {
             throw new AccessDeniedException("No tienes asignado este punto de medición");
         }
     }
 
-    private List<ReportePuntoResponse> compararPorPunto(List<Medicion> datos) {
+    private List<ReportePuntoResponse> compararPorPunto(
+            List<Medicion> datos, List<PuntoCatalogoResponse> puntosCatalogo) {
         Map<Long, List<Medicion>> agrupadas = datos.stream()
                 .collect(java.util.stream.Collectors.groupingBy(Medicion::getPuntoId));
-        Map<Long, PuntoMedicion> catalogo = new HashMap<>();
-        puntos.findAllById(agrupadas.keySet()).forEach(punto -> catalogo.put(punto.getId(), punto));
+        Map<Long, PuntoCatalogoResponse> catalogo = new HashMap<>();
+        puntosCatalogo.stream().filter(punto -> agrupadas.containsKey(punto.id()))
+                .forEach(punto -> catalogo.put(punto.id(), punto));
         List<ReportePuntoResponse> resultado = new ArrayList<>();
         agrupadas.forEach((puntoId, medicionesPunto) -> {
-            PuntoMedicion punto = catalogo.get(puntoId);
+            PuntoCatalogoResponse punto = catalogo.get(puntoId);
             BigDecimal suma = medicionesPunto.stream().map(Medicion::getCloroLibre)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal min = medicionesPunto.stream().map(Medicion::getCloroLibre)
@@ -280,9 +280,9 @@ public class MedicionService {
                     .max(Comparator.naturalOrder()).orElseThrow();
             resultado.add(new ReportePuntoResponse(
                     puntoId,
-                    punto == null ? "Punto " + puntoId : punto.getCodigo(),
-                    punto == null ? null : punto.getGranja().getId(),
-                    punto == null ? "Sin catálogo" : punto.getGranja().getNombre(),
+                    punto == null ? "Punto " + puntoId : punto.codigo(),
+                    punto == null ? null : punto.granjaId(),
+                    punto == null ? "Sin catálogo" : punto.granja(),
                     medicionesPunto.size(),
                     promedio(suma, medicionesPunto.size(), 2),
                     min,
@@ -332,6 +332,9 @@ public class MedicionService {
             return EstadoMedicion.ADVERTENCIA;
         }
         return EstadoMedicion.NORMAL;
+    }
+
+    private record CatalogoAlcance(List<PuntoCatalogoResponse> puntos, Set<Long> permitidos) {
     }
 
 }

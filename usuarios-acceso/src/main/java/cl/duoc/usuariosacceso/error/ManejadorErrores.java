@@ -34,6 +34,11 @@ public class ManejadorErrores {
         return responder(HttpStatus.CONFLICT, ex.getMessage(), Map.of(), request);
     }
 
+    @ExceptionHandler(ServicioDependenciaException.class)
+    ResponseEntity<ApiError> servicioDependencia(ServicioDependenciaException ex, HttpServletRequest request) {
+        return responder(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), Map.of(), request);
+    }
+
     @ExceptionHandler(BadCredentialsException.class)
     ResponseEntity<ApiError> credencialesInvalidas(BadCredentialsException ex, HttpServletRequest request) {
         return responder(HttpStatus.UNAUTHORIZED, "Correo o contraseña incorrectos", Map.of(), request);

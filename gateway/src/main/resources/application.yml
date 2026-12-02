@@ -7,6 +7,30 @@ spring:
         locator:
           enabled: false
       routes:
+        - id: docs-usuarios-acceso
+          uri: lb://usuarios-acceso
+          predicates:
+            - Path=/docs/usuarios-acceso/v3/api-docs
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-mediciones
+          uri: lb://mediciones
+          predicates:
+            - Path=/docs/mediciones/v3/api-docs
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-granjas-puntos
+          uri: lb://granjas-puntos
+          predicates:
+            - Path=/docs/granjas-puntos/v3/api-docs
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-alertas-y-desviaciones
+          uri: lb://alertas-y-desviaciones
+          predicates:
+            - Path=/docs/alertas-y-desviaciones/v3/api-docs
+          filters:
+            - SetPath=/v3/api-docs
         - id: usuarios-acceso
           uri: lb://usuarios-acceso
           predicates:
@@ -41,3 +65,16 @@ management:
     web:
       exposure:
         include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    urls:
+      - name: Usuarios y Acceso
+        url: /docs/usuarios-acceso/v3/api-docs
+      - name: Mediciones
+        url: /docs/mediciones/v3/api-docs
+      - name: Granjas y Puntos
+        url: /docs/granjas-puntos/v3/api-docs
+      - name: Alertas y Desviaciones
+        url: /docs/alertas-y-desviaciones/v3/api-docs

@@ -19,6 +19,7 @@ import cl.duoc.usuariosacceso.modelo.Rol;
 import cl.duoc.usuariosacceso.modelo.Usuario;
 import cl.duoc.usuariosacceso.repositorio.RolRepository;
 import cl.duoc.usuariosacceso.repositorio.UsuarioRepository;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 @Service
 public class UsuarioService {
@@ -28,11 +29,17 @@ public class UsuarioService {
     private final UsuarioRepository usuarios;
     private final RolRepository roles;
     private final PasswordEncoder passwordEncoder;
+    private final CatalogoPuntosClient catalogo;
 
-    public UsuarioService(UsuarioRepository usuarios, RolRepository roles, PasswordEncoder passwordEncoder) {
+    public UsuarioService(
+            UsuarioRepository usuarios,
+            RolRepository roles,
+            PasswordEncoder passwordEncoder,
+            CatalogoPuntosClient catalogo) {
         this.usuarios = usuarios;
         this.roles = roles;
         this.passwordEncoder = passwordEncoder;
+        this.catalogo = catalogo;
     }
 
     @Transactional(readOnly = true)
@@ -46,10 +53,11 @@ public class UsuarioService {
     }
 
     @Transactional
-    public UsuarioResponse crear(UsuarioCreateRequest solicitud) {
+    public UsuarioResponse crear(UsuarioCreateRequest solicitud, Jwt jwt) {
         String correo = normalizarCorreo(solicitud.correo());
         validarCorreoDisponible(correo, null);
         Rol rol = buscarRol(solicitud.rol());
+        validarAsignaciones(solicitud.granjaIds(), solicitud.puntoIds(), jwt);
         Usuario usuario = new Usuario(solicitud.nombre().trim(), correo,
                 passwordEncoder.encode(solicitud.contrasena()), rol, solicitud.granjaIds(),
                 solicitud.puntoIds() == null ? Set.of() : solicitud.puntoIds());
@@ -57,15 +65,17 @@ public class UsuarioService {
     }
 
     @Transactional
-    public UsuarioResponse actualizar(Long id, UsuarioUpdateRequest solicitud) {
+    public UsuarioResponse actualizar(Long id, UsuarioUpdateRequest solicitud, Jwt jwt) {
         Usuario usuario = buscarEntidad(id);
         String correo = normalizarCorreo(solicitud.correo());
         validarCorreoDisponible(correo, id);
         Rol rol = buscarRol(solicitud.rol());
+        Set<Long> puntoIds = solicitud.puntoIds() == null ? usuario.getPuntoIds() : solicitud.puntoIds();
+        validarAsignaciones(solicitud.granjaIds(), puntoIds, jwt);
         protegerUltimaJefatura(usuario,
                 solicitud.activo() && "JEFATURA".equals(rol.getCodigo()));
         usuario.actualizar(solicitud.nombre().trim(), correo, rol, solicitud.activo(), solicitud.granjaIds(),
-                solicitud.puntoIds() == null ? usuario.getPuntoIds() : solicitud.puntoIds());
+                puntoIds);
         if (solicitud.contrasena() != null && !solicitud.contrasena().isBlank()) {
             usuario.cambiarPassword(passwordEncoder.encode(solicitud.contrasena()));
         }
@@ -120,5 +130,25 @@ public class UsuarioService {
 
     private String normalizarCorreo(String correo) {
         return correo.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private void validarAsignaciones(Set<Long> granjaIds, Set<Long> puntoIds, Jwt jwt) {
+        if (granjaIds.isEmpty() && (puntoIds == null || puntoIds.isEmpty())) {
+            return;
+        }
+        Set<Long> granjasValidas = new java.util.HashSet<>();
+        Set<Long> puntosValidos = new java.util.HashSet<>();
+        catalogo.listar(jwt).forEach(punto -> {
+            puntosValidos.add(punto.id());
+            granjasValidas.add(punto.granjaId());
+        });
+        if (!granjasValidas.containsAll(granjaIds)) {
+            throw new RecursoNoEncontradoException(
+                    "Una o más granjas asignadas no existen en granjas-puntos");
+        }
+        if (puntoIds != null && !puntosValidos.containsAll(puntoIds)) {
+            throw new RecursoNoEncontradoException(
+                    "Uno o más puntos asignados no existen en granjas-puntos");
+        }
     }
 }

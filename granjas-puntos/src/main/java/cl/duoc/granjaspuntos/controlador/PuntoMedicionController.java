@@ -5,6 +5,7 @@ import java.util.List;
 import cl.duoc.granjaspuntos.dto.PuntoMedicionRequest;
 import cl.duoc.granjaspuntos.dto.PuntoMedicionResponse;
 import cl.duoc.granjaspuntos.servicio.PuntoMedicionService;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
@@ -40,13 +41,16 @@ public class PuntoMedicionController {
     @GetMapping
     @Operation(summary = "Listar puntos de medición, con filtro opcional por granja")
     public List<PuntoMedicionResponse> listar(
+            @Parameter(description = "Filtrar por identificador de granja", example = "1")
             @RequestParam(required = false) @Positive Long granjaId) {
         return puntos.listar(granjaId);
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Consultar un punto de medición por su id")
-    public PuntoMedicionResponse obtener(@PathVariable @Positive Long id) {
+    public PuntoMedicionResponse obtener(
+            @Parameter(description = "Identificador del punto de medición", example = "1")
+            @PathVariable @Positive Long id) {
         return puntos.obtener(id);
     }
 
@@ -62,6 +66,7 @@ public class PuntoMedicionController {
     @PreAuthorize("hasAnyAuthority('ROLE_SUPERVISOR', 'ROLE_JEFATURA')")
     @Operation(summary = "Actualizar un punto de medición (Supervisor o Jefatura)")
     public PuntoMedicionResponse actualizar(
+            @Parameter(description = "Identificador del punto de medición", example = "1")
             @PathVariable @Positive Long id, @Valid @RequestBody PuntoMedicionRequest solicitud) {
         return puntos.actualizar(id, solicitud);
     }
@@ -69,7 +74,9 @@ public class PuntoMedicionController {
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyAuthority('ROLE_SUPERVISOR', 'ROLE_JEFATURA')")
     @Operation(summary = "Eliminar un punto de medición (Supervisor o Jefatura)")
-    public ResponseEntity<Void> eliminar(@PathVariable @Positive Long id) {
+    public ResponseEntity<Void> eliminar(
+            @Parameter(description = "Identificador del punto de medición", example = "1")
+            @PathVariable @Positive Long id) {
         puntos.eliminar(id);
         return ResponseEntity.noContent().build();
     }

@@ -1,0 +1,3 @@
+ALTER TABLE mediciones
+    MODIFY COLUMN temperatura DECIMAL(6, 2) NULL,
+    MODIFY COLUMN turbidez DECIMAL(8, 3) NULL DEFAULT NULL;

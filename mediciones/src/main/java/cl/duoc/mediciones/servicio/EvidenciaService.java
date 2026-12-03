@@ -58,6 +58,7 @@ public class EvidenciaService {
             String uri = "/api/v1/mediciones/" + medicionId + "/evidencia";
             medicion.setEvidenciaUri(uri);
             mediciones.save(medicion);
+            eliminarEvidenciasAnteriores(medicionId, destino);
             return uri;
         } catch (IOException ex) {
             throw new ConflictoOperacionException("No fue posible guardar la evidencia");
@@ -126,6 +127,18 @@ public class EvidenciaService {
                     .orElseThrow(() ->
                             new RecursoNoEncontradoException("Evidencia fotográfica no encontrada"));
             return new UrlResource(encontrado.toUri());
+        }
+    }
+
+    private void eliminarEvidenciasAnteriores(Long medicionId, Path evidenciaActual) throws IOException {
+        String prefijo = medicionId + "-";
+        try (var archivos = Files.list(directorio)) {
+            for (Path archivo : archivos
+                    .filter(path -> path.getFileName().toString().startsWith(prefijo))
+                    .filter(path -> !path.equals(evidenciaActual))
+                    .toList()) {
+                Files.deleteIfExists(archivo);
+            }
         }
     }
 

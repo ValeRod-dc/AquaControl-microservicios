@@ -43,9 +43,10 @@ Las rutas públicas requieren un JWT vigente emitido por Usuarios y Acceso. En S
 |---|---|---|---|
 | `GET` | `/api/v1/alertas` | Operario, Supervisor, Jefatura | Consulta alertas; acepta filtros `granjaId`, `puntoId`, `estado`, `fechaDesde` y `fechaHasta` |
 | `POST` | `/api/v1/alertas/{id}/acciones` | Operario, Supervisor | Registra una acción correctiva |
+| `POST` | `/api/v1/alertas/{id}/iniciar-revision` | Supervisor | Traslada una alerta abierta a revisión |
 | `POST` | `/api/v1/alertas/{id}/cerrar` | Supervisor | Solicita el cierre de una alerta |
 
-El cierre se valida con la información de Mediciones: requiere una acción correctiva y una medición posterior NORMAL del mismo punto. La ruta de cierre no permite que el cliente fuerce un cierre sin esa verificación.
+Los estados visibles son **No corregido** (`ABIERTA`), **En revisión** (`EN_PROCESO`) y **Corregido** (`CERRADA`). Solo el Supervisor inicia la revisión y cierra la alerta. Si corrige la medición que originó la desviación y queda NORMAL, la app cierra la alerta automáticamente; en otro caso, el cierre requiere una acción correctiva y una medición posterior NORMAL del mismo punto. El backend valida el estado, el punto y la medición antes de cerrar.
 
 La aplicación debe acceder mediante el Gateway: `http://localhost:8080/api/v1/alertas`. Para desarrollo directo, la documentación está disponible en:
 

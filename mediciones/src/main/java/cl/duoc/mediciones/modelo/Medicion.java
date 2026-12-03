@@ -35,10 +35,10 @@ public class Medicion {
     @Column(nullable = false, precision = 5, scale = 2)
     private BigDecimal ph;
 
-    @Column(nullable = false, precision = 6, scale = 2)
+    @Column(precision = 6, scale = 2)
     private BigDecimal temperatura;
 
-    @Column(nullable = false, precision = 8, scale = 3)
+    @Column(precision = 8, scale = 3)
     private BigDecimal turbidez;
 
     @Column(name = "fecha_hora", nullable = false)
@@ -143,5 +143,20 @@ public class Medicion {
 
     public void setEvidenciaUri(String evidenciaUri) {
         this.evidenciaUri = evidenciaUri;
+    }
+
+    public void corregir(
+            BigDecimal cloroLibre,
+            BigDecimal ph,
+            BigDecimal temperatura,
+            BigDecimal turbidez,
+            String observaciones,
+            EstadoMedicion estado) {
+        this.cloroLibre = cloroLibre;
+        this.ph = ph;
+        this.temperatura = temperatura;
+        this.turbidez = turbidez;
+        this.observaciones = observaciones;
+        this.estado = estado;
     }
 }

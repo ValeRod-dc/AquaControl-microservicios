@@ -1,9 +1,12 @@
 package cl.duoc.mediciones.controlador;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 import cl.duoc.mediciones.dto.CrearMedicionRequest;
+import cl.duoc.mediciones.dto.ActualizarMedicionRequest;
+import cl.duoc.mediciones.dto.HistorialCorreccionResponse;
 import cl.duoc.mediciones.dto.MedicionResponse;
 import cl.duoc.mediciones.dto.PaginaMedicionesResponse;
 import cl.duoc.mediciones.dto.ReporteMedicionesResponse;
@@ -30,6 +33,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -100,6 +104,27 @@ public class MedicionController {
             @Parameter(description = "Identificador de la medición", example = "42")
             @PathVariable @Positive Long id, @AuthenticationPrincipal Jwt jwt) {
         return mediciones.buscar(id, jwt);
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('ROLE_SUPERVISOR')")
+    @Operation(summary = "Corregir los valores de una medición; solo supervisores")
+    public MedicionResponse actualizar(
+            @Parameter(description = "Identificador de la medición", example = "42")
+            @PathVariable @Positive Long id,
+            @Valid @RequestBody ActualizarMedicionRequest solicitud,
+            @AuthenticationPrincipal Jwt jwt) {
+        return mediciones.actualizar(id, solicitud, jwt);
+    }
+
+    @GetMapping("/{id}/historial-correcciones")
+    @PreAuthorize("hasAnyAuthority('ROLE_SUPERVISOR', 'ROLE_JEFATURA')")
+    @Operation(summary = "Consultar el historial de correcciones de una medición")
+    public List<HistorialCorreccionResponse> historialCorrecciones(
+            @Parameter(description = "Identificador de la medición", example = "42")
+            @PathVariable @Positive Long id,
+            @AuthenticationPrincipal Jwt jwt) {
+        return mediciones.historialCorrecciones(id, jwt);
     }
 
     @PostMapping(value = "/{id}/evidencia", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

@@ -23,10 +23,10 @@ public record CrearMedicionRequest(
         @NotNull @DecimalMin("0.00") @DecimalMax("14.00") @Digits(integer = 3, fraction = 2)
         BigDecimal ph,
         @Schema(description = "Temperatura del agua, en °C", example = "18.50")
-        @NotNull @DecimalMin("-50.00") @DecimalMax("100.00") @Digits(integer = 4, fraction = 2)
+        @DecimalMin("-50.00") @DecimalMax("100.00") @Digits(integer = 4, fraction = 2)
         BigDecimal temperatura,
         @Schema(description = "Turbidez, en NTU", example = "2.300")
-        @NotNull @DecimalMin("0.000") @DecimalMax("10000.000") @Digits(integer = 5, fraction = 3)
+        @DecimalMin("0.000") @DecimalMax("10000.000") @Digits(integer = 5, fraction = 3)
         BigDecimal turbidez,
         @Schema(description = "Fecha/hora local de la toma (ISO-8601); opcional para sincronización offline",
                 example = "2026-11-30T10:30:00")

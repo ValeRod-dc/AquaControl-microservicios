@@ -53,7 +53,7 @@ public class Alerta {
         this.fechaHora = fechaHora;
     }
 
-    public void iniciarAtencion() {
+    public void iniciarRevision() {
         if (estado == EstadoAlerta.ABIERTA) estado = EstadoAlerta.EN_PROCESO;
     }
 

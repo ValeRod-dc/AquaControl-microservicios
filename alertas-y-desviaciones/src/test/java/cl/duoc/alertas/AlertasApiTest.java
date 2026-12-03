@@ -1,7 +1,11 @@
 package cl.duoc.alertas;
 
 import cl.duoc.alertas.dto.PuntoMedicionResumen;
+import cl.duoc.alertas.dto.MedicionResumen;
+import cl.duoc.alertas.modelo.EstadoMedicion;
+import cl.duoc.alertas.repositorio.AlertaRepository;
 import cl.duoc.alertas.servicio.CatalogoPuntosClient;
+import cl.duoc.alertas.servicio.MedicionesClient;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import javax.crypto.SecretKey;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -59,10 +64,17 @@ class AlertasApiTest {
     @Autowired
     private JwtEncoder jwtEncoder;
 
+    @Autowired
+    private AlertaRepository alertas;
+
     @MockitoBean
     private CatalogoPuntosClient catalogo;
 
+    @MockitoBean
+    private MedicionesClient mediciones;
+
     private String tokenOperario;
+    private String tokenSupervisor;
 
     @BeforeEach
     void crearToken() {
@@ -76,6 +88,16 @@ class AlertasApiTest {
                 .build();
         tokenOperario = jwtEncoder.encode(JwtEncoderParameters.from(
                         JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .getTokenValue();
+        JwtClaimsSet claimsSupervisor = JwtClaimsSet.builder()
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .claim("userId", 15L)
+                .claim("roles", List.of("ROLE_SUPERVISOR"))
+                .claim("puntoIds", List.of(2L))
+                .build();
+        tokenSupervisor = jwtEncoder.encode(JwtEncoderParameters.from(
+                        JwsHeader.with(MacAlgorithm.HS256).build(), claimsSupervisor))
                 .getTokenValue();
         when(catalogo.listar(any())).thenReturn(List.of(
                 new PuntoMedicionResumen(2L, 10L),
@@ -127,6 +149,87 @@ class AlertasApiTest {
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.medicionId").value(85));
         }
+    }
+
+    @Test
+    void soloSupervisorPuedeIniciarRevisionYRegistrarAccionNoCambiaEstado() throws Exception {
+        long medicionId = System.currentTimeMillis();
+        String solicitud = """
+                {
+                  "medicionId": %d,
+                  "puntoId": 2,
+                  "registradaPorUserId": 12,
+                  "severidad": "CRITICO",
+                  "tipo": "CLORO_INSUFICIENTE",
+                  "fechaHora": "2026-12-01T10:30:00"
+                }
+                """.formatted(medicionId);
+        mockMvc.perform(post("/api/internal/v1/alertas/desviaciones")
+                        .header("X-Internal-Api-Key", "alertas-interna-local")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(solicitud))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.estado").value("ABIERTA"));
+
+        Long alertaId = alertas.findByMedicionId(medicionId).orElseThrow().getId();
+        mockMvc.perform(post("/api/v1/alertas/{id}/acciones", alertaId)
+                        .header("Authorization", "Bearer " + tokenOperario)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"descripcion":"Se revisó el dosificador"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("ABIERTA"));
+
+        mockMvc.perform(post("/api/v1/alertas/{id}/iniciar-revision", alertaId)
+                        .header("Authorization", "Bearer " + tokenOperario))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/alertas/{id}/iniciar-revision", alertaId)
+                        .header("Authorization", "Bearer " + tokenSupervisor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("EN_PROCESO"));
+    }
+
+    @Test
+    void cerrarDesviacionUsaLaMedicionOriginalSiFueCorregidaANormal() throws Exception {
+        long medicionId = System.currentTimeMillis();
+        String solicitud = """
+                {
+                  "medicionId": %d,
+                  "puntoId": 2,
+                  "registradaPorUserId": 12,
+                  "severidad": "ADVERTENCIA",
+                  "tipo": "CLORO_INSUFICIENTE",
+                  "fechaHora": "2026-12-01T10:30:00"
+                }
+                """.formatted(medicionId);
+        mockMvc.perform(post("/api/internal/v1/alertas/desviaciones")
+                        .header("X-Internal-Api-Key", "alertas-interna-local")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(solicitud))
+                .andExpect(status().isCreated());
+
+        Long alertaId = alertas.findByMedicionId(medicionId).orElseThrow().getId();
+        mockMvc.perform(post("/api/v1/alertas/{id}/iniciar-revision", alertaId)
+                        .header("Authorization", "Bearer " + tokenSupervisor))
+                .andExpect(status().isOk());
+
+        when(mediciones.obtener(any(), any())).thenReturn(new MedicionResumen(
+                medicionId,
+                2L,
+                EstadoMedicion.NORMAL,
+                LocalDateTime.parse("2026-12-01T10:30:00")));
+
+        mockMvc.perform(post("/api/v1/alertas/{id}/cerrar", alertaId)
+                        .header("Authorization", "Bearer " + tokenSupervisor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"medicionVerificacionId": %d}
+                                """.formatted(medicionId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.estado").value("CERRADA"))
+                .andExpect(jsonPath("$.medicionVerificacionId").value(medicionId));
     }
 
     @Test

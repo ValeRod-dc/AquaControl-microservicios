@@ -82,18 +82,29 @@ public class AlertaService {
             throw new ConflictoOperacionException("No se pueden agregar acciones a una alerta cerrada");
         }
         acciones.save(new AccionCorrectiva(alerta, JwtIdentity.userId(jwt), solicitud.descripcion().trim()));
-        alerta.iniciarAtencion();
         alertas.save(alerta);
         return respuesta(alerta);
     }
 
     @Transactional
+    public AlertaResponse iniciarRevision(Long id, Jwt jwt) {
+        Alerta alerta = buscarVisible(id, jwt);
+        if (alerta.getEstado() != EstadoAlerta.ABIERTA) {
+            throw new ConflictoOperacionException("Solo se puede iniciar la revisión de una alerta no corregida");
+        }
+        alerta.iniciarRevision();
+        return respuesta(alertas.save(alerta));
+    }
+
+    @Transactional
     public AlertaResponse cerrar(Long id, CerrarAlertaRequest solicitud, Jwt jwt) {
         Alerta alerta = buscarVisible(id, jwt);
-        if (alerta.getEstado() == EstadoAlerta.CERRADA) {
-            throw new ConflictoOperacionException("La alerta ya está cerrada");
+        if (alerta.getEstado() != EstadoAlerta.EN_PROCESO) {
+            throw new ConflictoOperacionException("Solo se puede cerrar una alerta que esté en revisión");
         }
-        if (!acciones.existsByAlertaId(id)) {
+        boolean medicionOriginalCorregida =
+                alerta.getMedicionId().equals(solicitud.medicionVerificacionId());
+        if (!medicionOriginalCorregida && !acciones.existsByAlertaId(id)) {
             throw new ConflictoOperacionException("Registra una acción correctiva antes de cerrar la alerta");
         }
 
@@ -101,9 +112,9 @@ public class AlertaService {
         MedicionResumen origen = mediciones.obtener(alerta.getMedicionId(), jwt);
         if (!verificacion.puntoId().equals(alerta.getPuntoId())
                 || verificacion.estado() != EstadoMedicion.NORMAL
-                || !verificacion.fechaHora().isAfter(origen.fechaHora())) {
+                || (!medicionOriginalCorregida && !verificacion.fechaHora().isAfter(origen.fechaHora()))) {
             throw new ConflictoOperacionException(
-                    "La verificación debe ser posterior, del mismo punto y tener cloro en rango normal");
+                    "La medición corregida o de verificación debe ser NORMAL y pertenecer al mismo punto");
         }
         alerta.cerrar(JwtIdentity.userId(jwt), verificacion.id());
         alertas.save(alerta);

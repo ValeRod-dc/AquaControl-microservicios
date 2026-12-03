@@ -13,7 +13,9 @@ import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 import cl.duoc.mediciones.dto.ReportePuntoResponse;
+import cl.duoc.mediciones.dto.ActualizarMedicionRequest;
 import cl.duoc.mediciones.dto.CrearMedicionRequest;
+import cl.duoc.mediciones.dto.HistorialCorreccionResponse;
 import cl.duoc.mediciones.dto.MedicionResponse;
 import cl.duoc.mediciones.dto.PaginaMedicionesResponse;
 import cl.duoc.mediciones.dto.ReporteMedicionesResponse;
@@ -24,7 +26,9 @@ import cl.duoc.mediciones.error.RecursoNoEncontradoException;
 import cl.duoc.mediciones.error.ConflictoOperacionException;
 import cl.duoc.mediciones.modelo.EstadoMedicion;
 import cl.duoc.mediciones.modelo.Medicion;
+import cl.duoc.mediciones.modelo.MedicionCorreccion;
 import cl.duoc.mediciones.modelo.PuntoMedicion;
+import cl.duoc.mediciones.repositorio.MedicionCorreccionRepository;
 import cl.duoc.mediciones.repositorio.MedicionRepository;
 import cl.duoc.mediciones.seguridad.JwtIdentity;
 import org.springframework.security.access.AccessDeniedException;
@@ -39,14 +43,17 @@ import org.springframework.security.oauth2.jwt.Jwt;
 public class MedicionService {
 
     private final MedicionRepository mediciones;
+    private final MedicionCorreccionRepository correcciones;
     private final AlcancePuntosService alcance;
     private final AlertasClient alertasRemotas;
 
     public MedicionService(
             MedicionRepository mediciones,
+            MedicionCorreccionRepository correcciones,
             AlcancePuntosService alcance,
             AlertasClient alertasRemotas) {
         this.mediciones = mediciones;
+        this.correcciones = correcciones;
         this.alcance = alcance;
         this.alertasRemotas = alertasRemotas;
     }
@@ -124,6 +131,47 @@ public class MedicionService {
         return MedicionResponse.desde(medicion);
     }
 
+    @Transactional
+    public MedicionResponse actualizar(Long id, ActualizarMedicionRequest solicitud, Jwt jwt) {
+        Medicion medicion = mediciones.findById(id)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Medición no encontrada"));
+        if (!alcance.puedeAcceder(jwt, medicion.getPuntoId())) {
+            throw new RecursoNoEncontradoException("Medición no encontrada");
+        }
+        EstadoMedicion estadoNuevo = calcularEstado(solicitud.cloroLibre());
+        String observacionesNuevas =
+                solicitud.observaciones() == null ? "" : solicitud.observaciones().trim();
+        correcciones.save(new MedicionCorreccion(
+                medicion,
+                JwtIdentity.userId(jwt),
+                solicitud.cloroLibre(),
+                solicitud.ph(),
+                solicitud.temperatura(),
+                solicitud.turbidez(),
+                observacionesNuevas,
+                estadoNuevo));
+        medicion.corregir(
+                solicitud.cloroLibre(),
+                solicitud.ph(),
+                solicitud.temperatura(),
+                solicitud.turbidez(),
+                observacionesNuevas,
+                estadoNuevo);
+        return MedicionResponse.desde(mediciones.save(medicion));
+    }
+
+    @Transactional(readOnly = true)
+    public List<HistorialCorreccionResponse> historialCorrecciones(Long id, Jwt jwt) {
+        Medicion medicion = mediciones.findById(id)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Medición no encontrada"));
+        if (!alcance.puedeAcceder(jwt, medicion.getPuntoId())) {
+            throw new RecursoNoEncontradoException("Medición no encontrada");
+        }
+        return correcciones.findAllByMedicion_IdOrderByCorregidoEnAscIdAsc(id).stream()
+                .map(HistorialCorreccionResponse::desde)
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public ReporteMedicionesResponse reportar(
             Jwt jwt,
@@ -155,13 +203,21 @@ public class MedicionService {
         BigDecimal ph = BigDecimal.ZERO;
         BigDecimal temperatura = BigDecimal.ZERO;
         BigDecimal turbidez = BigDecimal.ZERO;
+        long medicionesConTemperatura = 0;
+        long medicionesConTurbidez = 0;
         BigDecimal minimoCloro = null;
         BigDecimal maximoCloro = null;
         for (Medicion medicion : pagina.getContent()) {
             cloro = cloro.add(medicion.getCloroLibre());
             ph = ph.add(medicion.getPh());
-            temperatura = temperatura.add(medicion.getTemperatura());
-            turbidez = turbidez.add(medicion.getTurbidez());
+            if (medicion.getTemperatura() != null) {
+                temperatura = temperatura.add(medicion.getTemperatura());
+                medicionesConTemperatura++;
+            }
+            if (medicion.getTurbidez() != null) {
+                turbidez = turbidez.add(medicion.getTurbidez());
+                medicionesConTurbidez++;
+            }
             minimoCloro = minimoCloro == null || medicion.getCloroLibre().compareTo(minimoCloro) < 0
                     ? medicion.getCloroLibre() : minimoCloro;
             maximoCloro = maximoCloro == null || medicion.getCloroLibre().compareTo(maximoCloro) > 0
@@ -189,8 +245,8 @@ public class MedicionService {
                 minimoCloro,
                 maximoCloro,
                 promedio(ph, cantidad, 2),
-                promedio(temperatura, cantidad, 2),
-                promedio(turbidez, cantidad, 3),
+                promedio(temperatura, medicionesConTemperatura, 2),
+                promedio(turbidez, medicionesConTurbidez, 3),
                 porEstado,
                 comparacion,
                 abiertas,

@@ -38,8 +38,10 @@ Todas las rutas `/api/**` requieren un JWT vigente emitido por Usuarios y Acceso
 - Usuarios y Acceso incluye los IDs de granjas y puntos en el JWT. Al cambiar asignaciones, inicia sesión nuevamente para obtener el alcance actualizado.
 - El rol y el token se validan en el backend. No se aceptan solicitudes anónimas ni roles distintos.
 - Los clientes pueden enviar `clientRequestId` UUID para hacer reintentos idempotentes: repetir la misma clave del mismo usuario devuelve la medición ya creada, sin duplicarla.
-- Una medición se conserva inmutable después de registrarse para mantener su trazabilidad. Correcciones se registran como otra medición.
+- Solo un Supervisor puede corregir una medición existente; se conservan su punto, fecha/hora y usuario de registro.
+- Cada corrección guarda una copia inmutable de los valores anteriores y nuevos, junto al ID del Supervisor obtenido del JWT y la fecha UTC. El historial es consultable por Supervisores y Jefatura con el mismo alcance de puntos que aplica a la medición.
 - `estado` se calcula en el servidor a partir del cloro: `NORMAL` desde 3.00 hasta 5.00 ppm inclusive; `ADVERTENCIA` desde 2.00 (inclusive) hasta 3.00 (exclusive), o por encima de 5.00 hasta 6.00 (inclusive); `CRITICO` por debajo de 2.00 o por encima de 6.00.
+- Al corregir una medición, el cloro debe quedar en el rango NORMAL inclusivo de 3.00–5.00 ppm; el servidor rechaza valores fuera de ese rango.
 - El cloro libre se valida y almacena con dos decimales. pH, temperatura y turbidez son campos adicionales.
 - Cada medición en advertencia o crítica genera automáticamente una alerta en `alertas-y-desviaciones`, mediante su endpoint interno protegido por `ALERTAS_API_KEY`.
 - Operarios registran acciones correctivas en `alertas-y-desviaciones`. Un Supervisor puede cerrar una alerta solo después de una acción y de una medición posterior, del mismo punto, con estado `NORMAL`. El historial registra responsable, fechas y mediciones relacionadas.
@@ -54,6 +56,7 @@ Usuarios y Acceso valida las asignaciones contra `granjas-puntos`; Mediciones va
 | POST | `/api/v1/mediciones` | Operario, Supervisor | Registra una medición; la identidad procede del JWT |
 | GET | `/api/v1/mediciones` | Operario, Supervisor, Jefatura | Lista con filtros y paginación; el operario solo ve las propias |
 | GET | `/api/v1/mediciones/{id}` | Operario, Supervisor, Jefatura | Consulta una medición; un operario no accede a registros ajenos |
+| GET | `/api/v1/mediciones/{id}/historial-correcciones` | Supervisor, Jefatura | Consulta las correcciones anteriores y nuevas, su responsable y fecha |
 | POST | `/api/v1/mediciones/{id}/evidencia` | Operario, Supervisor | Sube una fotografía JPG, PNG o WEBP (máximo 5 MB) |
 | GET | `/api/v1/mediciones/{id}/evidencia` | Operario, Supervisor, Jefatura | Descarga la evidencia de una medición |
 | GET | `/api/v1/catalogo/granjas` | Todos los roles | Lista las granjas visibles para el usuario |

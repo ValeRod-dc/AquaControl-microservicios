@@ -51,9 +51,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.when;
@@ -211,6 +213,153 @@ class MedicionesApiTest {
         JsonNode respuesta = objectMapper.readTree(resultado.getResponse().getContentAsString());
         assertEquals(12L, respuesta.path("registradoPorUserId").asLong());
         assertEquals("CRITICO", respuesta.path("estado").asText());
+    }
+
+    @Test
+    void permiteDejarTemperaturaYTurbidezVaciasEnUnaMedicion() throws Exception {
+        mockMvc.perform(post("/api/v1/mediciones")
+                        .header("Authorization", "Bearer " + tokenOperario)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "puntoId": 2,
+                                  "cloroLibre": 4.20,
+                                  "ph": 7.20,
+                                  "temperatura": null,
+                                  "turbidez": null
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.temperatura").value(nullValue()))
+                .andExpect(jsonPath("$.turbidez").value(nullValue()));
+    }
+
+    @Test
+    void soloSupervisorPuedeCorregirUnaMedicionYDejarCamposOpcionalesNulos() throws Exception {
+        Medicion registrada = mediciones.save(medicion(12L, 1L, "2.500"));
+        String solicitud = """
+                {
+                  "cloroLibre": 4.20,
+                  "ph": 7.10,
+                  "temperatura": null,
+                  "turbidez": null,
+                  "observaciones": "Corrección verificada"
+                }
+                """;
+
+        mockMvc.perform(put("/api/v1/mediciones/{id}", registrada.getId())
+                        .header("Authorization", "Bearer " + tokenOperario)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(solicitud))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/v1/mediciones/{id}", registrada.getId())
+                        .header("Authorization", "Bearer " + tokenSupervisor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(solicitud))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cloroLibre").value(4.20))
+                .andExpect(jsonPath("$.ph").value(7.10))
+                .andExpect(jsonPath("$.temperatura").value(nullValue()))
+                .andExpect(jsonPath("$.turbidez").value(nullValue()))
+                .andExpect(jsonPath("$.estado").value("NORMAL"))
+                .andExpect(jsonPath("$.observaciones").value("Corrección verificada"));
+    }
+
+    @Test
+    void cadaCorreccionConservaValoresAnterioresNuevosResponsableYFecha() throws Exception {
+        Medicion registrada = mediciones.save(medicion(12L, 1L, "2.500"));
+        String primeraCorreccion = """
+                {
+                  "cloroLibre": 4.20,
+                  "ph": 7.10,
+                  "temperatura": null,
+                  "turbidez": null,
+                  "observaciones": "Primera corrección"
+                }
+                """;
+        String segundaCorreccion = """
+                {
+                  "cloroLibre": 4.50,
+                  "ph": 7.30,
+                  "temperatura": 20.10,
+                  "turbidez": 1.230,
+                  "observaciones": "Segunda corrección"
+                }
+                """;
+
+        mockMvc.perform(put("/api/v1/mediciones/{id}", registrada.getId())
+                        .header("Authorization", "Bearer " + tokenSupervisor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(primeraCorreccion))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/mediciones/{id}", registrada.getId())
+                        .header("Authorization", "Bearer " + tokenSupervisor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(segundaCorreccion))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/mediciones/{id}/historial-correcciones", registrada.getId())
+                        .header("Authorization", "Bearer " + tokenOperario))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/mediciones/{id}/historial-correcciones", registrada.getId())
+                        .header("Authorization", "Bearer " + tokenSupervisor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].medicionId").value(registrada.getId()))
+                .andExpect(jsonPath("$[0].corregidoPorUserId").value(20))
+                .andExpect(jsonPath("$[0].corregidoEn").exists())
+                .andExpect(jsonPath("$[0].cloroLibreAnterior").value(2.50))
+                .andExpect(jsonPath("$[0].cloroLibreNuevo").value(4.20))
+                .andExpect(jsonPath("$[0].estadoAnterior").value("ADVERTENCIA"))
+                .andExpect(jsonPath("$[0].estadoNuevo").value("NORMAL"))
+                .andExpect(jsonPath("$[0].observacionesNuevas").value("Primera corrección"))
+                .andExpect(jsonPath("$[1].cloroLibreAnterior").value(4.20))
+                .andExpect(jsonPath("$[1].cloroLibreNuevo").value(4.50))
+                .andExpect(jsonPath("$[1].temperaturaNueva").value(20.10))
+                .andExpect(jsonPath("$[1].observacionesAnteriores").value("Primera corrección"))
+                .andExpect(jsonPath("$[1].observacionesNuevas").value("Segunda corrección"));
+    }
+
+    @Test
+    void correccionSoloAceptaCloroDentroDelRangoNormalInclusive() throws Exception {
+        Medicion registrada = mediciones.save(medicion(12L, 1L, "2.500"));
+        for (String cloro : List.of("2.99", "5.01")) {
+            String solicitud = """
+                    {
+                      "cloroLibre": %s,
+                      "ph": 7.10,
+                      "temperatura": null,
+                      "turbidez": null,
+                      "observaciones": "Corrección"
+                    }
+                    """.formatted(cloro);
+            mockMvc.perform(put("/api/v1/mediciones/{id}", registrada.getId())
+                            .header("Authorization", "Bearer " + tokenSupervisor)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(solicitud))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.campos.cloroLibre").exists());
+        }
+
+        for (String cloro : List.of("3.00", "5.00")) {
+            String solicitud = """
+                    {
+                      "cloroLibre": %s,
+                      "ph": 7.10,
+                      "temperatura": null,
+                      "turbidez": null,
+                      "observaciones": "Corrección"
+                    }
+                    """.formatted(cloro);
+            mockMvc.perform(put("/api/v1/mediciones/{id}", registrada.getId())
+                            .header("Authorization", "Bearer " + tokenSupervisor)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(solicitud))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.estado").value("NORMAL"));
+        }
     }
 
     @Test
@@ -419,6 +568,28 @@ class MedicionesApiTest {
                 .andExpect(jsonPath("$.promedioCloroLibre").value(3.35))
                 .andExpect(jsonPath("$.medicionesPorEstado.NORMAL").value(1))
                 .andExpect(jsonPath("$.medicionesPorEstado.ADVERTENCIA").value(1));
+    }
+
+    @Test
+    void calculaPromediosSinContarCamposOpcionalesNulos() throws Exception {
+        Medicion conDatos = medicion(12L, 1L, "4.200");
+        Medicion sinOpcionales = medicion(12L, 1L, "4.500");
+        sinOpcionales.corregir(
+                sinOpcionales.getCloroLibre(),
+                sinOpcionales.getPh(),
+                null,
+                null,
+                "",
+                sinOpcionales.getEstado());
+        mediciones.saveAll(List.of(conDatos, sinOpcionales));
+
+        mockMvc.perform(get("/api/v1/mediciones/reporte")
+                        .header("Authorization", "Bearer " + tokenJefatura)
+                        .param("puntoId", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalMediciones").value(2))
+                .andExpect(jsonPath("$.promedioTemperatura").value(18.5))
+                .andExpect(jsonPath("$.promedioTurbidez").value(2.3));
     }
 
     @Test

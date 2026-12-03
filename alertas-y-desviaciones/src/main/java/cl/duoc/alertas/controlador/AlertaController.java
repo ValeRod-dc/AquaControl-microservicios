@@ -65,6 +65,15 @@ public class AlertaController {
         return alertas.agregarAccion(id, solicitud, jwt);
     }
 
+    @PostMapping("/{id}/iniciar-revision")
+    @PreAuthorize("hasAuthority('ROLE_SUPERVISOR')")
+    public AlertaResponse iniciarRevision(
+            @Parameter(description = "Identificador de la alerta", example = "42")
+            @PathVariable @Positive Long id,
+            @AuthenticationPrincipal Jwt jwt) {
+        return alertas.iniciarRevision(id, jwt);
+    }
+
     @PostMapping("/{id}/cerrar")
     @PreAuthorize("hasAuthority('ROLE_SUPERVISOR')")
     public AlertaResponse cerrar(

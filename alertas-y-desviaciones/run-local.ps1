@@ -26,7 +26,7 @@ if ([string]::IsNullOrWhiteSpace($apiKey)) {
 }
 
 $env:SERVER_PORT = "8084"
-$env:DB_URL = "jdbc:mariadb://localhost:3306/alertas_db"
+$env:DB_URL = "jdbc:mariadb://localhost:3307/alertas_db"  # Puerto anterior: 3306
 $env:DB_USERNAME = "root"
 $env:DB_PASSWORD = ""
 $env:JWT_SECRET = $secret

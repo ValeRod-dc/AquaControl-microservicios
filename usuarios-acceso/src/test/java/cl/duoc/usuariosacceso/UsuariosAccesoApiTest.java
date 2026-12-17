@@ -293,6 +293,155 @@ class UsuariosAccesoApiTest {
     }
 
     @Test
+    void usuarioPuedeCambiarSuContrasenaSoloConLaActualCorrecta() throws Exception {
+        mockMvc.perform(post("/api/v1/usuarios")
+                        .header("Authorization", "Bearer " + tokenJefatura)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "nombre":"Operario",
+                                  "correo":"cambio-clave@aquacontrol.test",
+                                  "contrasena":"Operario123!",
+                                  "rol":"OPERARIO",
+                                  "granjaIds":[]
+                                }
+                                """))
+                .andExpect(status().isCreated());
+
+        MvcResult login = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"correo":"cambio-clave@aquacontrol.test","contrasena":"Operario123!"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        String tokenOperario = objectMapper.readTree(login.getResponse().getContentAsString())
+                .path("accessToken").asText();
+
+        mockMvc.perform(put("/api/v1/usuarios/me/password")
+                        .header("Authorization", "Bearer " + tokenOperario)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"contrasenaActual":"Operario123!","nuevaContrasena":"Operario123!"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.mensaje").value("La nueva contraseña debe ser diferente a la actual"));
+
+        mockMvc.perform(put("/api/v1/usuarios/me/password")
+                        .header("Authorization", "Bearer " + tokenOperario)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"contrasenaActual":"incorrecta","nuevaContrasena":"NuevaPass456!"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.mensaje").value("La contraseña actual es incorrecta"));
+
+        mockMvc.perform(put("/api/v1/usuarios/me/password")
+                        .header("Authorization", "Bearer " + tokenOperario)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"contrasenaActual":"Operario123!","nuevaContrasena":"NuevaPass456!"}
+                                """))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"correo":"cambio-clave@aquacontrol.test","contrasena":"Operario123!"}
+                                """))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"correo":"cambio-clave@aquacontrol.test","contrasena":"NuevaPass456!"}
+                                """))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void jefaturaPuedeRestablecerLaContrasenaDeOtroUsuario() throws Exception {
+        MvcResult creado = mockMvc.perform(post("/api/v1/usuarios")
+                        .header("Authorization", "Bearer " + tokenJefatura)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "nombre":"Operario",
+                                  "correo":"restablecer-clave@aquacontrol.test",
+                                  "contrasena":"Operario123!",
+                                  "rol":"OPERARIO",
+                                  "granjaIds":[]
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long usuarioId = objectMapper.readTree(creado.getResponse().getContentAsString())
+                .path("id").asLong();
+
+        mockMvc.perform(put("/api/v1/usuarios/{id}", usuarioId)
+                        .header("Authorization", "Bearer " + tokenJefatura)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "nombre":"Operario",
+                                  "correo":"restablecer-clave@aquacontrol.test",
+                                  "contrasena":"",
+                                  "rol":"OPERARIO",
+                                  "activo":true,
+                                  "granjaIds":[]
+                                }
+                                """))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"correo":"restablecer-clave@aquacontrol.test","contrasena":"Operario123!"}
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/v1/usuarios/{id}", usuarioId)
+                        .header("Authorization", "Bearer " + tokenJefatura)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "nombre":"Operario",
+                                  "correo":"restablecer-clave@aquacontrol.test",
+                                  "contrasena":"Temporal456!",
+                                  "rol":"OPERARIO",
+                                  "activo":true,
+                                  "granjaIds":[]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"correo":"restablecer-clave@aquacontrol.test","contrasena":"Operario123!"}
+                                """))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"correo":"restablecer-clave@aquacontrol.test","contrasena":"Temporal456!"}
+                                """))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void cambiarContrasenaValidaLaLongitudMinima() throws Exception {
+        mockMvc.perform(put("/api/v1/usuarios/me/password")
+                        .header("Authorization", "Bearer " + tokenJefatura)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"contrasenaActual":"AdminPass123!","nuevaContrasena":"corta"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.campos.nuevaContrasena").value(
+                        containsString("size must be between 8 and 72")));
+    }
+
+    @Test
     void swaggerPublicaElContratoYElEsquemaBearer() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())

@@ -34,6 +34,12 @@ public class ManejadorErrores {
         return responder(HttpStatus.CONFLICT, ex.getMessage(), Map.of(), request);
     }
 
+    @ExceptionHandler(ContrasenaActualInvalidaException.class)
+    ResponseEntity<ApiError> contrasenaActualInvalida(
+            ContrasenaActualInvalidaException ex, HttpServletRequest request) {
+        return responder(HttpStatus.BAD_REQUEST, ex.getMessage(), Map.of(), request);
+    }
+
     @ExceptionHandler(ServicioDependenciaException.class)
     ResponseEntity<ApiError> servicioDependencia(ServicioDependenciaException ex, HttpServletRequest request) {
         return responder(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), Map.of(), request);

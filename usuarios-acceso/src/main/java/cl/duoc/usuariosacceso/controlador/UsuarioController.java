@@ -3,6 +3,7 @@ package cl.duoc.usuariosacceso.controlador;
 import java.util.List;
 
 import cl.duoc.usuariosacceso.dto.PerfilUpdateRequest;
+import cl.duoc.usuariosacceso.dto.CambiarPasswordRequest;
 import cl.duoc.usuariosacceso.dto.UsuarioCreateRequest;
 import cl.duoc.usuariosacceso.dto.UsuarioResponse;
 import cl.duoc.usuariosacceso.dto.UsuarioUpdateRequest;
@@ -49,6 +50,14 @@ public class UsuarioController {
     public UsuarioResponse actualizarPerfil(
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PerfilUpdateRequest solicitud) {
         return usuarios.actualizarPerfil(JwtIdentity.userId(jwt), solicitud);
+    }
+
+    @PutMapping("/me/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Cambiar la contraseña propia verificando la contraseña actual")
+    public void cambiarContrasena(
+            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CambiarPasswordRequest solicitud) {
+        usuarios.cambiarContrasena(JwtIdentity.userId(jwt), solicitud);
     }
 
     @GetMapping

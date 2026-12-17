@@ -48,13 +48,18 @@ Las pruebas usan H2 aislado y no requieren una base MySQL activa.
 | GET | `/api/v1/auth/me` | Autenticado | Consulta al usuario del token |
 | GET | `/api/v1/usuarios/me` | Autenticado | Consulta el perfil propio |
 | PUT | `/api/v1/usuarios/me` | Autenticado | Actualiza nombre y correo propios |
+| PUT | `/api/v1/usuarios/me/password` | Autenticado | Cambia la contraseña propia tras verificar la actual |
 | GET | `/api/v1/usuarios` | Jefatura | Lista usuarios |
 | GET | `/api/v1/usuarios/{id}` | Jefatura | Consulta un usuario |
 | POST | `/api/v1/usuarios` | Jefatura | Crea usuario, rol y asignaciones de granjas/puntos |
-| PUT | `/api/v1/usuarios/{id}` | Jefatura | Actualiza usuario, asignaciones y opcionalmente su contraseña |
+| PUT | `/api/v1/usuarios/{id}` | Jefatura | Actualiza usuario y asignaciones; permite restablecer la contraseña |
 | DELETE | `/api/v1/usuarios/{id}` | Jefatura | Desactiva al usuario y conserva su historial |
 
 Roles válidos: `OPERARIO`, `SUPERVISOR` y `JEFATURA`. Las contraseñas se almacenan con BCrypt. No se permite desactivar la última cuenta de jefatura activa. Tras iniciar sesión, las solicitudes protegidas deben incluir `Authorization: Bearer <accessToken>`. El token dura 15 minutos por defecto; se puede cambiar con `JWT_ACCESS_TOKEN_TTL` (por ejemplo, `PT30M`).
+
+Para cambiar su contraseña, el usuario autenticado envía `contrasenaActual` y `nuevaContrasena` a `PUT /api/v1/usuarios/me/password`. La nueva contraseña debe tener entre 8 y 72 caracteres y no puede ser igual a la actual. El endpoint no acepta un ID de usuario, por lo que solo modifica la cuenta asociada al JWT.
+
+Jefatura puede restablecer la contraseña de una cuenta desde la administración de usuarios o mediante `PUT /api/v1/usuarios/{id}`, proporcionando `contrasena` en la solicitud. Si se omite o queda vacía, se conserva la clave vigente. La contraseña se almacena con BCrypt y nunca se devuelve en la respuesta; Jefatura debe comunicar la nueva credencial al usuario por un canal seguro.
 
 En cada usuario administrado por Jefatura:
 

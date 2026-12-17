@@ -9,10 +9,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import cl.duoc.usuariosacceso.dto.PerfilUpdateRequest;
+import cl.duoc.usuariosacceso.dto.CambiarPasswordRequest;
 import cl.duoc.usuariosacceso.dto.UsuarioCreateRequest;
 import cl.duoc.usuariosacceso.dto.UsuarioResponse;
 import cl.duoc.usuariosacceso.dto.UsuarioUpdateRequest;
 import cl.duoc.usuariosacceso.error.OperacionNoPermitidaException;
+import cl.duoc.usuariosacceso.error.ContrasenaActualInvalidaException;
 import cl.duoc.usuariosacceso.error.RecursoDuplicadoException;
 import cl.duoc.usuariosacceso.error.RecursoNoEncontradoException;
 import cl.duoc.usuariosacceso.modelo.Rol;
@@ -97,6 +99,19 @@ public class UsuarioService {
         validarCorreoDisponible(correo, usuario.getId());
         usuario.actualizarPerfil(solicitud.nombre().trim(), correo);
         return UsuarioResponse.desde(usuario);
+    }
+
+    @Transactional
+    public void cambiarContrasena(Long id, CambiarPasswordRequest solicitud) {
+        Usuario usuario = buscarEntidad(id);
+        if (!passwordEncoder.matches(solicitud.contrasenaActual(), usuario.getPasswordHash())) {
+            throw new ContrasenaActualInvalidaException();
+        }
+        if (passwordEncoder.matches(solicitud.nuevaContrasena(), usuario.getPasswordHash())) {
+            throw new OperacionNoPermitidaException("La nueva contraseña debe ser diferente a la actual");
+        }
+        usuario.cambiarPassword(passwordEncoder.encode(solicitud.nuevaContrasena()));
+        usuarios.save(usuario);
     }
 
     private Usuario buscarEntidad(Long id) {

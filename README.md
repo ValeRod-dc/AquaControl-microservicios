@@ -35,6 +35,7 @@ Los servicios con Flyway crean y actualizan sus tablas al iniciar. `granjas-punt
 
 Abre una terminal PowerShell por servicio y ejecuta los comandos en este orden:
 
+Ejecutar en terminal en caso de que `.\run-local.ps1` de error: Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 1. Inicia MariaDB/MySQL.
 2. Desde `eureka-server`, ejecuta `.\run-local.ps1`.
 3. Desde `granjas-puntos`, ejecuta `.\run-local.ps1`.
